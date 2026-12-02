@@ -20,8 +20,14 @@ on PRs. Setup, env vars, and the Docker steps: `README.md`.
 3. Compare per-table row counts old vs new (`SELECT count(*)` on `listings`,
    `bids`, `ohlc_data`, `feedback`, ...); they must match at the dump moment.
 4. Start the new instance with the same env vars and `APP_ENVIRONMENT=prod`.
-   Check `/api/health` (`db: ok`, `listingPoll: ok`) and that `listings.last_seen_at`
-   advances every ~30s.
+   Set the seller list explicitly (`EBAY_SELLER_IDS=boilerpaulie,ryan_5050`, the
+   default) and do not carry over the legacy single `EBAY_SELLER_ID`: with only
+   one seller configured the app stays healthy but never sees the other seller's
+   auctions. Check `/api/health` (`db: ok`, `listingPoll: ok`), that the startup
+   `listening` log line lists every seller in `sellerIds`, that
+   `/api/snapshot` returns the same items as the old host, and that
+   `listings.last_seen_at` advances every ~30s. `/api/health` alone does not
+   prove the right sellers are polled.
 5. Only then stop the old `prod` instance. Two `prod` instances sharing one
    budget double eBay calls (about 2,880/day each against ~5,000/day), so keep
    the overlap to minutes, and re-run steps 1-3 if the old one kept writing.
