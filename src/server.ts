@@ -335,7 +335,7 @@ export function createApp(deps: Deps): express.Express {
   // can we reach the DB, are the caches serving live data, are the
   // background loops ticking (prod only — 'not-running' is normal on
   // dev), and does the Trading token look alive. Unauthenticated by
-  // design so Render/uptime monitors can point at it; exposes no data,
+  // design so uptime monitors can point at it; exposes no data,
   // only component states.
   app.get('/api/health', async (_req: Request, res: Response) => {
     const checks: Record<string, unknown> = {};

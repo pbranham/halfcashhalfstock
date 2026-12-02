@@ -2,12 +2,29 @@
 
 ## Deployments
 
-Production `https://halfcashhalfstock.onrender.com`, dev
-`https://halfcashhalfstock-dev.onrender.com` (URLs recorded by the owner; not
-verifiable from the repo — check the Render dashboard for which branch each
-service deploys). CI (`.github/workflows`) runs lint, typecheck, test, build
-on pushes to `main` and on PRs. Setup, env vars, and Docker/Render steps:
-`README.md`.
+Production and dev URLs are recorded by the owner (not verifiable from the
+repo — check the host's dashboard for which branch each service deploys). CI
+(`.github/workflows`) runs lint, typecheck, test, build on pushes to `main` and
+on PRs. Setup, env vars, and the Docker steps: `README.md`.
+
+## Moving to a new host or database
+
+1. Provision the new Postgres first. Take a fresh dump from the old one:
+   `pg_dump --no-owner --no-privileges --format=custom -f hchs.dump "$OLD_URL"`
+   (use a `pg_dump` at least as new as the source server).
+2. Restore **as the application's own database user**, not a superuser:
+   `pg_restore --no-owner --no-privileges -d "$NEW_URL" hchs.dump`. A superuser
+   restore with `--no-owner` leaves the tables owned by that superuser; the app
+   then logs `permission denied for table _migrations`, drops to no-database
+   mode, and silently stops polling.
+3. Compare per-table row counts old vs new (`SELECT count(*)` on `listings`,
+   `bids`, `ohlc_data`, `feedback`, ...); they must match at the dump moment.
+4. Start the new instance with the same env vars and `APP_ENVIRONMENT=prod`.
+   Check `/api/health` (`db: ok`, `listingPoll: ok`) and that `listings.last_seen_at`
+   advances every ~30s.
+5. Only then stop the old `prod` instance. Two `prod` instances sharing one
+   budget double eBay calls (about 2,880/day each against ~5,000/day), so keep
+   the overlap to minutes, and re-run steps 1-3 if the old one kept writing.
 
 ## Operational health
 

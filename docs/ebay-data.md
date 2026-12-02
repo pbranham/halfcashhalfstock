@@ -9,10 +9,10 @@ Dead ends are in `docs/dead-ends.md`.
   ping` / `registry.npmjs.org` reachable) — so packages CAN be installed and
   a library vendored. An older note here claimed "blocks all outbound HTTP";
   that's wrong for package access. eBay/Finnhub *live* verification is still
-  best on the deployed dev site (it needs credentials/tokens, and the Render
+  best on the deployed dev site (it needs credentials/tokens, and the hosted
   datacenter IP is what gets the eBay challenge below) — but don't repeat the
   blanket "no network" claim.
-- The Render dev IP is a datacenter; eBay typically returns a 200 "Pardon
+- A hosted dev IP is a datacenter; eBay typically returns a 200 "Pardon
   Our Interruption" challenge page for `/bfl/viewbids/*` from this IP, so
   the reconcile loop falls back to paste mode for nearly every item.
 
@@ -182,7 +182,7 @@ Implementation:
   returns the ended items with current state) and `import_viewbids_html`
   (`{itemId, html}` paste action). **Works for live auctions too** — no
   ended/active guard. The earlier bulk-fetch action was removed: server-side
-  fetching of `bfl/viewbids/*` from the Render IP always returns eBay's
+  fetching of `bfl/viewbids/*` from a datacenter IP returns eBay's
   "Pardon Our Interruption" challenge page, so the loop was a 2-minute wait
   for guaranteed failure on every item. Don't re-add it without first
   verifying the IP/headers situation has changed.
