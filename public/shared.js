@@ -1,6 +1,8 @@
 // Helpers every page (dashboard, item audit, admin) shares. One home each —
 // pages import what they need instead of keeping their own copies.
 
+import { fitNumberHtml, formatUsdCompact, setFitNumber } from '/number-format.js';
+
 // localStorage key holding the admin bearer token (set on /admin, read by
 // the item page's admin tools).
 export const ADMIN_TOKEN_KEY = 'hchs.admin.token';
@@ -106,4 +108,26 @@ export function formatUsdOrDash(n, dash = '—') {
 // A date as the short "May 14" form (viewer's locale).
 export function shortDate(when) {
   return new Date(when).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+// Big-number display (compact K/M/B, axis scaling, fit-to-space): one home,
+// number-format.js. Re-exported so pages import it alongside the other helpers.
+export { formatCompact, formatUsdCompact, formatAxisTicks, setFitNumber, fitNumbers, autoFitNumbers } from '/number-format.js';
+
+// A dollar amount as an element that shows in full and drops to compact
+// ($100,000,000.00 → $100M, full value on hover/tap) only when it won't fit.
+export function usdNode(n, tag = 'span') {
+  const node = document.createElement(tag);
+  return setFitNumber(node, formatUsd(n), formatUsdCompact(n));
+}
+export function usdNodeOrDash(n, dash = '—') {
+  return n === null || n === undefined ? document.createTextNode(dash) : usdNode(n);
+}
+
+// The same as an HTML string (for innerHTML templates), and its dash-for-null twin.
+export function usdFitHtml(n) {
+  return fitNumberHtml(formatUsd(n), formatUsdCompact(n));
+}
+export function usdFitHtmlOrDash(n, dash = '—') {
+  return n === null || n === undefined ? dash : usdFitHtml(n);
 }
