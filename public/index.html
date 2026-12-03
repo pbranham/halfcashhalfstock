@@ -6,7 +6,7 @@
     <title>halfcashhalfstock — eBay auctions, paid in EBAY shares</title>
     <meta
       name="description"
-      content="Live monitor for eBay auctions from boilerpaulie and ryan_5050, expressed as half cash plus half $EBAY stock at the live market price."
+      content="Live monitor for eBay auctions from boilerpaulie, ryan_5050, and gamestop, expressed as half cash plus half $EBAY stock at the live market price."
     />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#0c0e14" />
@@ -83,7 +83,7 @@
             Ryan Cohen submitted an <a href="https://investor.gamestop.com/eBay/" target="_blank" rel="noopener noreferrer">unsolicited bid to acquire eBay for half cash, half stock</a>, then <a href="https://www.ebay.com/usr/ryan_5050" target="_blank" rel="noopener noreferrer">sold his personal items on eBay</a> to help fund it. Inspired by that, I'm <a href="https://www.ebay.com/usr/boilerpaulie" target="_blank" rel="noopener noreferrer">auctioning my own items on eBay</a> and committing to invest 50% of every dollar in GameStop as eBay's possible future parent company.
           </p>
           <p>
-            Each auction below is shown as the equivalent half-cash + half-stock allocation at the live market price for <span id="intro-symbol-2">$EBAY</span>. Use the filter to view my listings, Ryan's, or both.
+            Each auction below is shown as the equivalent half-cash + half-stock allocation at the live market price for <span id="intro-symbol-2">$EBAY</span>. Use the filter to view my listings, Ryan's, GameStop's, or all of them.
           </p>
         </div>
       </details>
@@ -115,10 +115,11 @@
             <button class="seller-btn is-active" data-seller-filter="all">All</button>
             <button class="seller-btn" data-seller-filter="mine">Mine (@boilerpaulie)</button>
             <button class="seller-btn" data-seller-filter="ryan">Ryan (@ryan_5050)</button>
+            <button class="seller-btn" data-seller-filter="gamestop">GameStop (@gamestop)</button>
           </div>
           <div class="stock-bar" role="group" aria-label="Choose stock">
             <span class="sort-label">Stock:</span>
-            <button class="stock-btn" data-symbol="MIXED" title="Value each seller's auctions in their own stock — Ryan's in $EBAY, mine in $GME">By seller</button>
+            <button class="stock-btn" data-symbol="MIXED" title="Value each seller's auctions in their own stock — Ryan's and GameStop's in $EBAY, mine in $GME">By seller</button>
             <button class="stock-btn is-active" data-symbol="EBAY">$EBAY</button>
             <button class="stock-btn" data-symbol="GME">$GME</button>
             <input

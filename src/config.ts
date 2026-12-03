@@ -10,12 +10,16 @@ const SELLER_ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 export { TICKER_RE, ITEM_ID_RE };
 // request_stats environment tags ("prod", "dev", ...).
 export const ENVIRONMENT_RE = /^[a-zA-Z0-9_-]{1,32}$/;
-const DEFAULT_SELLER_IDS = ['boilerpaulie', 'ryan_5050'] as const;
+const DEFAULT_SELLER_IDS = ['boilerpaulie', 'ryan_5050', 'gamestop'] as const;
 // Seller → stock pairing for the "By seller" valuation mode. Ryan's auctions
 // fund an eBay bid → valued in $EBAY; mine fund a GameStop position → $GME.
 // Overridable via EBAY_SELLER_TICKERS ("seller:TICKER,seller:TICKER").
 // Sellers absent from the map fall back to STOCK_SYMBOL.
-const DEFAULT_SELLER_TICKERS = 'boilerpaulie:GME,ryan_5050:EBAY';
+const DEFAULT_SELLER_TICKERS = 'boilerpaulie:GME,ryan_5050:EBAY,gamestop:EBAY';
+// Sellers whose polls are deferred when eBay returns a rate-limit response,
+// so a seller with a live auction (e.g. GameStop) can keep the normal cadence.
+const DEFAULT_RATE_LIMIT_DEFER_SELLERS = 'boilerpaulie,ryan_5050';
+const DEFAULT_RATE_LIMIT_DEFER_MS = 15 * 60 * 1000;
 
 // A set env var must hold something once trimmed.
 const nonEmpty = () => z.string().trim().min(1);
@@ -34,6 +38,12 @@ const Schema = z.object({
   // Seller → ticker pairing for the "By seller" mixed-valuation mode (see
   // DEFAULT_SELLER_TICKERS). Materialised as `sellerTickers: Record<...>`.
   EBAY_SELLER_TICKERS: nonEmpty().optional(),
+  // Sellers to poll less often after an eBay rate-limit response. Unset uses
+  // DEFAULT_RATE_LIMIT_DEFER_SELLERS; "none" (or an empty value after trim)
+  // defers nobody. Materialised as `rateLimitDeferSellerIds`.
+  EBAY_RATE_LIMIT_DEFER_SELLERS: z.string().optional(),
+  // How long deferred sellers are skipped after a rate-limit event, in ms.
+  EBAY_RATE_LIMIT_DEFER_MS: z.coerce.number().int().min(1).default(DEFAULT_RATE_LIMIT_DEFER_MS),
   EBAY_MARKETPLACE_ID: nonEmpty().default('EBAY_US'),
   FINNHUB_API_KEY: nonEmpty().optional(),
   STOCK_SYMBOL: nonEmpty().default('EBAY'),
@@ -58,6 +68,7 @@ export type Config = z.infer<typeof Schema> & {
   sellerIds: string[];
   // seller id (upper-cased lookups go through resolveSellerTicker) → ticker
   sellerTickers: Record<string, string>;
+  rateLimitDeferSellerIds: string[];
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -68,7 +79,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const sellerIds = parseSellerIds(parsed.data.EBAY_SELLER_IDS, env.EBAY_SELLER_ID);
   const sellerTickers = parseSellerTickers(parsed.data.EBAY_SELLER_TICKERS);
-  return { ...parsed.data, sellerIds, sellerTickers };
+  const rateLimitDeferSellerIds = parseRateLimitDeferSellers(parsed.data.EBAY_RATE_LIMIT_DEFER_SELLERS);
+  return { ...parsed.data, sellerIds, sellerTickers, rateLimitDeferSellerIds };
 }
 
 function parseSellerTickers(raw: string | undefined): Record<string, string> {
@@ -114,6 +126,21 @@ function parseSellerIds(plural: string | undefined, singular: string | undefined
     }
   }
   // De-duplicate while preserving the user-given order.
+  return Array.from(new Set(parts));
+}
+
+function parseRateLimitDeferSellers(raw: string | undefined): string[] {
+  const source = raw === undefined ? DEFAULT_RATE_LIMIT_DEFER_SELLERS : raw.trim();
+  if (source === '' || source.toLowerCase() === 'none') return [];
+  const parts = source
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  for (const p of parts) {
+    if (!SELLER_ID_RE.test(p)) {
+      throw new Error(`Invalid seller id in EBAY_RATE_LIMIT_DEFER_SELLERS: ${p}`);
+    }
+  }
   return Array.from(new Set(parts));
 }
 
