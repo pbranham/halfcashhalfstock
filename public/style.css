@@ -405,7 +405,6 @@ main {
 .totals .stat-value .shares-row {
   display: block;
   line-height: 1.3;
-  white-space: nowrap;
 }
 .totals .stat-value-multi .shares-row + .shares-row {
   margin-top: 2px;
@@ -1877,16 +1876,29 @@ summary:focus-visible,
   overflow-wrap: anywhere;
 }
 /* Number + trailing unit (ticker logo or "shares"): the number shrinks first
-   so fitNumbers measures the pair against the container, not the digits alone. */
+   so fitNumbers measures the pair against the container, not the digits alone.
+   Once compacted, the number and unit stop shrinking (so "458.51K" can't
+   be crushed under the word "shares"); the unit wraps to the next line if
+   the compact pair is still too wide, e.g. at 320px. */
 .fit-num-with-unit {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: baseline;
+  column-gap: 0.3em;
   max-width: 100%;
   min-width: 0;
 }
 .fit-num-with-unit .fit-num {
   min-width: 0;
   flex: 1 1 auto;
+}
+.fit-num-with-unit .fit-num[data-state='compact'] {
+  flex: 0 0 auto;
+}
+.fit-num-with-unit .unit,
+.fit-num-with-unit .ticker-logo {
+  flex-shrink: 0;
+  margin-left: 0;
 }
 /* Let grid/flex children shrink below their content so .fit-num can measure. */
 .stat,

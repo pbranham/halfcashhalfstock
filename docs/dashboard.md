@@ -194,6 +194,8 @@ sits in a `.fit-num-with-unit` wrapper beside the ticker logo (or the word
 "shares") so fit-detection measures the pair against the card, not the
 digits alone. Below 600px the totals grid (and the item-page stat grid)
 stays on two columns so those cards actually get tight enough to compact.
+After compacting, the unit wraps to the next line rather than overlapping
+the number if the pair is still tight (for example at 320px).
 
 ## UI persistence
 

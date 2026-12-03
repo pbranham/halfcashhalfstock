@@ -99,5 +99,6 @@ describe('pages use the shared number helper', async () => {
     const itemCss = await read('item.css');
     expect(css).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
     expect(itemCss).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(css).toContain('.fit-num-with-unit .fit-num[data-state=\'compact\']');
   });
 });
