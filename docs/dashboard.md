@@ -192,7 +192,8 @@ untouched.
 Share amounts always use four decimal places in the full form. The number
 sits in a `.fit-num-with-unit` wrapper beside the ticker logo (or the word
 "shares") so fit-detection measures the pair against the card, not the
-digits alone.
+digits alone. Below 600px the totals grid (and the item-page stat grid)
+stays on two columns so those cards actually get tight enough to compact.
 
 ## UI persistence
 

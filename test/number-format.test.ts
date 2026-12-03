@@ -93,4 +93,11 @@ describe('pages use the shared number helper', async () => {
     expect(item).toContain('usdFitHtmlOrDash(');
     expect(item).toContain('intFitHtmlOrDash(');
   });
+
+  it('narrow screens keep a two-column stat grid so numbers can compact', async () => {
+    const css = await read('style.css');
+    const itemCss = await read('item.css');
+    expect(css).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(itemCss).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+  });
 });
