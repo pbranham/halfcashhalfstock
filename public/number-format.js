@@ -2,11 +2,13 @@
 // small DOM "fit" helper; no imports, so the server tests load it directly.
 //
 // Rule: show the full value when it fits; when space is tight, show a compact
-// form (1.2K / 100M / 3.4B) and keep the full value on `title` (tooltip) and
-// behind a tap. A number is never truncated or allowed to overflow.
+// form (1.2K / 100M / 3.4B / 458.51K shares) and keep the full value on
+// `title` (tooltip) and behind a tap. A number is never truncated or allowed
+// to overflow. Money, share quantities, and plain counts all use this helper.
 
 const usdFull = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
 const intFull = new Intl.NumberFormat('en-US');
+const sharesFull = new Intl.NumberFormat('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 
 // Compact formatter for `digits` fraction digits (cached; Intl construction is slow).
 const compactCache = new Map();
@@ -29,22 +31,31 @@ function compactFormat(currency, digits) {
 // Below this magnitude the full form is always short enough to keep as-is.
 const COMPACT_FROM = 1000;
 
-// Full value: $100,000,000.00 / 1,234,567.
+// Full value: $100,000,000.00 / 1,234,567 / 458,505.2728 shares.
 export function formatUsdFull(n) {
   return usdFull.format(n);
 }
 export function formatNumberFull(n, formatter = intFull) {
   return formatter.format(n);
 }
+export function formatSharesFull(n) {
+  return sharesFull.format(n);
+}
 
-// Compact value: $100M / $1.23K / 12.5B. Values under 1,000 stay as the
-// ordinary full form so $12.34 never becomes "$12".
-export function formatCompact(n, { currency = false, digits = 2, forceCompact = false } = {}) {
+// Compact value: $100M / $1.23K / 12.5B / 458.51K. Values under 1,000 stay
+// as the ordinary full form so $12.34 never becomes "$12" and 14.7438
+// shares keep all four decimal places. `fullFormat` overrides the under-1,000
+// renderer (share quantities use the 4-decimal formatter).
+export function formatCompact(n, { currency = false, digits = 2, forceCompact = false, fullFormat } = {}) {
   if (!Number.isFinite(n)) return String(n);
-  if (!forceCompact && Math.abs(n) < COMPACT_FROM) return currency ? usdFull.format(n) : intFull.format(n);
+  if (!forceCompact && Math.abs(n) < COMPACT_FROM) {
+    if (fullFormat) return fullFormat.format(n);
+    return currency ? usdFull.format(n) : intFull.format(n);
+  }
   return compactFormat(currency, digits).format(n);
 }
 export const formatUsdCompact = (n, digits = 2) => formatCompact(n, { currency: true, digits });
+export const formatSharesCompact = (n, digits = 2) => formatCompact(n, { digits, fullFormat: sharesFull });
 
 // Axis labels with automatic scaling: pick the fewest fraction digits that
 // show every tick exactly ($0, $50M, $100M — not $50.00M), so a $100,000,000

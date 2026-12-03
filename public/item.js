@@ -10,6 +10,7 @@ import {
   formatUsdOrDash,
   hiResImg,
   HOUR_MS,
+  intFitHtmlOrDash,
   MINUTE_MS,
   postAdminAction,
   shortDate,
@@ -151,7 +152,7 @@ function renderCurrentState(listing, bids) {
     : '';
   // Removed-bids card only earns its grid cell when there's something
   // to report.
-  const removedCard = removedBids > 0 ? statCardHtml('Removed bids', fmtCount(removedBids)) : '';
+  const removedCard = removedBids > 0 ? statCardHtml('Removed bids', intFitHtmlOrDash(removedBids)) : '';
 
   // For an ended auction the final price, highest active bid, and highest
   // ever seen are almost always the same number — three cards repeating
@@ -170,7 +171,7 @@ function renderCurrentState(listing, bids) {
 
   currentState.innerHTML =
     statCardHtml(ended ? 'Final price' : 'Current price', usdFitHtmlOrDash(listing.currentPriceUsd)) +
-    statCardHtml('Bids', fmtCount(ebayCount), bidsSubline) +
+    statCardHtml('Bids', intFitHtmlOrDash(ebayCount), bidsSubline) +
     removedCard +
     highCards;
   currentSection.hidden = false;
@@ -1082,7 +1083,7 @@ function renderSnapshots(snapshots) {
     html += `<tr>
       <td>${escapeHtml(fmtTime(snap.observedAt))}</td>
       <td class="numeric">${usdFitHtmlOrDash(snap.currentPriceUsd)}</td>
-      <td class="numeric">${fmtCount(snap.currentBidCount)}</td>
+      <td class="numeric">${intFitHtmlOrDash(snap.currentBidCount)}</td>
       <td>${escapeHtml(fmtTime(snap.endsAt))}</td>
     </tr>`;
   }
