@@ -362,6 +362,16 @@ main {
   margin-bottom: 24px;
 }
 
+/* Phones: keep two columns so each card stays tight enough for the fit
+   helper to compact big money and share counts. auto-fit + minmax(180px)
+   otherwise drops to one full-width column, where $100,000,000.00 and
+   458,505.2728 shares both still "fit". */
+@media (max-width: 600px) {
+  .totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Stat tiles and the most-recent-bid panel share one card surface. */
 .totals .stat,
 .most-recent-bid {
@@ -1417,9 +1427,13 @@ main {
   font-weight: 600;
   /* Atomic unit: the number (and its ticker logo) never split. It wraps as a
      whole to its own line when it can't fit beside the label — never
-     overflowing into the other value or past the tile edge. */
+     overflowing into the other value or past the tile edge. max-width lets
+     the fit-num inside shrink and compact when the value is still too wide
+     on its own line. */
   white-space: nowrap;
   margin-left: auto;
+  max-width: 100%;
+  min-width: 0;
 }
 
 /* Spelled-out "shares" unit — used only when no ticker logo is configured
@@ -1862,12 +1876,28 @@ summary:focus-visible,
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* Number + trailing unit (ticker logo or "shares"): the number shrinks first
+   so fitNumbers measures the pair against the container, not the digits alone. */
+.fit-num-with-unit {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  min-width: 0;
+}
+.fit-num-with-unit .fit-num {
+  min-width: 0;
+  flex: 1 1 auto;
+}
 /* Let grid/flex children shrink below their content so .fit-num can measure. */
 .stat,
 .stat-card,
+.stat-value,
+.shares-row,
 .split-half,
+.item-split .value,
 .item-bid,
 .most-recent-bid-amount,
-.bh-row > span {
+.bh-row > span,
+.fit-num-with-unit {
   min-width: 0;
 }

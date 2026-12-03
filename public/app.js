@@ -7,16 +7,16 @@ import {
   endedEbayUrl,
   formatUsd,
   formatAxisTicks,
-  formatCompact,
   formatUsdOrDash,
   hiResImg,
   HOUR_MS,
+  intNode,
   loadChoice,
   MINUTE_MS,
   plural,
   saveChoice,
-  setFitNumber,
   shortDate,
+  sharesNode,
   usdNode,
   usdNodeOrDash,
 } from '/shared.js';
@@ -35,12 +35,8 @@ function isPillSymbol(s) {
 }
 let activeSymbol = SUPPORTED_SYMBOLS[0];
 
-const shares = new Intl.NumberFormat('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
-// Compact form for narrow split columns on tiles: round to 4 significant
-// digits so values like 14.7438 → 14.74 fit on one line beside the logo
-// without needing ellipsis. Totals (wide columns) keep the full 4 dp form.
-const sharesCompact = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 });
-const integer = new Intl.NumberFormat('en-US');
+// Share quantities and integer counts go through the shared number helper
+// (sharesNode / intNode): full value when it fits, compact K/M/B when not.
 
 // --- Sort & animation state ---
 // Sort mode — must match data-sort values on .sort-btn elements in index.html.
@@ -552,9 +548,9 @@ const HOLDINGS_HEAD = ['Stock', 'Shares', 'Avg cost', 'Cost basis', 'Worth today
 // The cells after Stock in a position / lot / total row: shares, average
 // cost, cost basis, worth today and P&L, each labelled with its column
 // header for the stacked mobile layout.
-function holdingsMoneyCells(sharesText, avgCost, r) {
+function holdingsMoneyCells(sharesAmount, avgCost, r) {
   return [
-    { value: sharesText, label: HOLDINGS_HEAD[1] },
+    { value: sharesAmount === '—' ? '—' : sharesNode(sharesAmount), label: HOLDINGS_HEAD[1] },
     { value: typeof avgCost === 'string' ? avgCost : usdNodeOrDash(avgCost), label: HOLDINGS_HEAD[2] },
     { value: usdNodeOrDash(r.costBasis), label: HOLDINGS_HEAD[3] },
     { value: usdNodeOrDash(r.worthNow), label: HOLDINGS_HEAD[4] },
@@ -614,7 +610,7 @@ function renderHoldings() {
     const avg = r.shares > 0 ? r.costBasis / r.shares : null;
     grid.appendChild(
       holdingsRow(
-        [{ value: positionStockCell(r, collapsed), cls: 'bh-stock' }, ...holdingsMoneyCells(shares.format(r.shares), avg, r)],
+        [{ value: positionStockCell(r, collapsed), cls: 'bh-stock' }, ...holdingsMoneyCells(r.shares, avg, r)],
         { rowClass: 'bh-pos' },
       ),
     );
@@ -625,7 +621,7 @@ function renderHoldings() {
         holdingsRow(
           [
             { value: dateStr, cls: 'bh-stock bh-lot-date' },
-            ...holdingsMoneyCells(sharesCompact.format(lot.shares), lot.avgPrice, lot),
+            ...holdingsMoneyCells(lot.shares, lot.avgPrice, lot),
           ],
           { rowClass: 'bh-lot' },
         ),
@@ -1140,11 +1136,17 @@ function renderPendingCallout(el2, filteredActive, priceForTicker) {
     const lp = priceForTicker(tk);
     if (lp > 0) byTicker.set(tk, (byTicker.get(tk) ?? 0) + half / lp);
   }
-  const sharesStr = [...byTicker.entries()].map(([tk, sh]) => `+${sharesCompact.format(sh)} $${tk}`).join(' · ');
-  setText(
-    el2,
-    `${plural(live.length, 'open auction')} · ${formatUsd(cost)} in bids${sharesStr ? ` → ${sharesStr} if they close now` : ''}`,
-  );
+  const parts = [document.createTextNode(`${plural(live.length, 'open auction')} · `), usdNode(cost), document.createTextNode(' in bids')];
+  const pending = [...byTicker.entries()];
+  if (pending.length) {
+    parts.push(document.createTextNode(' → '));
+    pending.forEach(([tk, sh], i) => {
+      if (i) parts.push(document.createTextNode(' · '));
+      parts.push(document.createTextNode('+'), sharesNode(sh), document.createTextNode(` $${tk}`));
+    });
+    parts.push(document.createTextNode(' if they close now'));
+  }
+  el2.replaceChildren(...parts);
   el2.hidden = false;
 }
 
@@ -1348,8 +1350,8 @@ function renderTotals(snapshot, totals) {
   root.replaceChildren();
   if (!snapshot || !totals) return;
   const { listingsCount, bidsCount, bidUsd, cashUsd, sharesByTicker } = totals;
-  root.appendChild(statCard('Active listings', integer.format(listingsCount)));
-  root.appendChild(statCard('Bids', integer.format(bidsCount ?? 0)));
+  root.appendChild(statCard('Active listings', intNode(listingsCount)));
+  root.appendChild(statCard('Bids', intNode(bidsCount ?? 0)));
   root.appendChild(statCard('Sum of current bids', usdNode(bidUsd)));
   root.appendChild(statCard('Half Cash', usdNode(cashUsd)));
   root.appendChild(sharesCard('Half Stock', sharesByTicker));
@@ -1462,19 +1464,20 @@ function splitBox(cashUsd, sharesAmount, ticker) {
   split.appendChild(
     el('div', { class: 'split-half' }, [
       el('span', { class: 'label', textContent: 'Half Stock' }),
-      el('span', { class: 'value' }, [sharesValue(sharesAmount, { compact: true, ticker })]),
+      el('span', { class: 'value' }, [sharesValue(sharesAmount, { ticker })]),
     ]),
   );
   return split;
 }
 
 // Format a shares amount as "{N} <unit>" where the unit is the ticker logo
-// or the word "shares". `compact: true` uses 4 significant digits (for
-// narrow tile splits); default uses the full 4-decimal form (for totals).
+// or the word "shares". The number uses the shared fit helper: full 4-decimal
+// form when it fits, compact K/M/B (458.51K) when space is tight, full value
+// on hover/tap. The wrapper lets the number shrink beside the unit so the
+// pair is measured against the container, not the number alone.
 // `ticker` selects which stock's logo to show (defaults to the active one).
-function sharesValue(n, { compact = false, ticker = currentTickerSymbol } = {}) {
-  const text = compact ? sharesCompact.format(n) : shares.format(n);
-  return el('span', {}, [setFitNumber(el('span', {}), text, formatCompact(n)), sharesUnit(ticker)]);
+function sharesValue(n, { ticker = currentTickerSymbol } = {}) {
+  return el('span', { class: 'fit-num-with-unit' }, [sharesNode(n), sharesUnit(ticker)]);
 }
 
 // "N bid(s)", or null when the count is unknown.
@@ -1563,8 +1566,8 @@ function renderEndedSection(snapshot, endedItems, totals) {
   if (totals) {
     const display = atEnd ? totals.atEnd : totals.live;
     const sharesSuffix = atEnd ? ' (at end)' : ' (live)';
-    totalsRoot.appendChild(statCard('Ended listings', integer.format(totals.listingsCount)));
-    totalsRoot.appendChild(statCard('Bids', integer.format(totals.bidsCount)));
+    totalsRoot.appendChild(statCard('Ended listings', intNode(totals.listingsCount)));
+    totalsRoot.appendChild(statCard('Bids', intNode(totals.bidsCount)));
     totalsRoot.appendChild(statCard('Sum of final bids', usdNode(totals.bidUsd)));
     totalsRoot.appendChild(statCard('Half Cash', usdNode(display.cashUsd)));
     totalsRoot.appendChild(sharesCard(`Half Stock${sharesSuffix}`, display.sharesByTicker));
@@ -1572,7 +1575,7 @@ function renderEndedSection(snapshot, endedItems, totals) {
     // the at-end aggregate is a subset.
     if (atEnd && totals.pricedAtEndCount < totals.listingsCount) {
       const missing = totals.listingsCount - totals.pricedAtEndCount;
-      totalsRoot.appendChild(statCard('Missing end-time price', integer.format(missing)));
+      totalsRoot.appendChild(statCard('Missing end-time price', intNode(missing)));
     }
   }
 

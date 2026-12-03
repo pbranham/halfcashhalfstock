@@ -3,6 +3,8 @@ import {
   fitNumberHtml,
   formatAxisTicks,
   formatCompact,
+  formatSharesCompact,
+  formatSharesFull,
   formatUsdCompact,
 } from '../public/number-format.js';
 
@@ -19,6 +21,15 @@ describe('formatCompact', () => {
     expect(formatCompact(999)).toBe('999');
     expect(formatUsdCompact(12.34)).toBe('$12.34');
     expect(formatUsdCompact(-100_000_000)).toBe('-$100M');
+  });
+
+  it('formats share quantities to four decimals, compacting only at 1,000+', () => {
+    expect(formatSharesFull(458_505.2728)).toBe('458,505.2728');
+    expect(formatSharesCompact(458_505.2728)).toBe('458.51K');
+    expect(formatSharesCompact(1_200_000)).toBe('1.2M');
+    expect(formatSharesFull(14.7438)).toBe('14.7438');
+    expect(formatSharesCompact(14.7438)).toBe('14.7438');
+    expect(formatSharesCompact(999.1234)).toBe('999.1234');
   });
 
   it('never throws on non-finite input', () => {
@@ -67,6 +78,12 @@ describe('pages use the shared number helper', async () => {
     expect(app).toContain('autoFitNumbers()');
     expect(app).toContain('formatAxisTicks(');
     expect(app).toContain('usdNode(');
+    expect(app).toContain('sharesNode(');
+    expect(app).toContain('intNode(');
+    // Share quantities must not go back to the old per-site formatters
+    // (4-sig-digit rounding, or full 4dp with no K/M/B compact form).
+    expect(app).not.toContain('sharesCompact');
+    expect(app).not.toMatch(/new Intl\.NumberFormat\('en-US', \{ minimumFractionDigits: 4/);
   });
 
   it('item history fits numbers and scales its chart axis', async () => {
@@ -74,5 +91,13 @@ describe('pages use the shared number helper', async () => {
     expect(item).toContain('autoFitNumbers()');
     expect(item).toContain('formatAxisTicks(yTickValues)');
     expect(item).toContain('usdFitHtmlOrDash(');
+    expect(item).toContain('intFitHtmlOrDash(');
+  });
+
+  it('narrow screens keep a two-column stat grid so numbers can compact', async () => {
+    const css = await read('style.css');
+    const itemCss = await read('item.css');
+    expect(css).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(itemCss).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
   });
 });

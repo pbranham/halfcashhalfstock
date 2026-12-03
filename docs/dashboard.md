@@ -178,6 +178,23 @@ Stale ⚠ is on `.ticker-meta::before` so it surfaces in both market-open
 - Item-page galleries are keyboard-operable: gallery focusable,
   ArrowLeft/Right flip, Enter/Space opens the lightbox.
 
+## Number display
+
+Big numbers on the dashboard and item history page go through one helper,
+`public/number-format.js` (wired via `usdNode` / `sharesNode` / `intNode` in
+`shared.js`). The rule is the same for money, share quantities, and counts:
+show the full value when it fits its container (`$100,000,000.00`,
+`458,505.2728` shares); when space is tight, show a compact form (`$100M`,
+`458.51K` shares) and keep the full value on the tooltip and a tap. Chart
+axes auto-scale the same way (`formatAxisTicks`). The admin page is
+untouched.
+
+Share amounts always use four decimal places in the full form. The number
+sits in a `.fit-num-with-unit` wrapper beside the ticker logo (or the word
+"shares") so fit-detection measures the pair against the card, not the
+digits alone. Below 600px the totals grid (and the item-page stat grid)
+stays on two columns so those cards actually get tight enough to compact.
+
 ## UI persistence
 
 Dashboard state lives in `localStorage`:
