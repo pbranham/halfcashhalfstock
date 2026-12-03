@@ -208,6 +208,8 @@ function buildDeps(
     // call every 30s.
     fetchListings = createAdaptiveSellerFetch({
       sellerIds: config.sellerIds,
+      deferOnRateLimit: config.rateLimitDeferSellerIds,
+      rateLimitDeferTtlMs: config.EBAY_RATE_LIMIT_DEFER_MS,
       fetchOne: (sellerId) =>
         listingCache.get(sellerId, LISTINGS_TTL_MS, () =>
           listSellerActiveItems(client, sellerId),

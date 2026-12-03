@@ -45,12 +45,13 @@ let prevBidCounts = new Map(); // itemId → bidCount from last successful rende
 
 // --- Seller filter state ---
 // Pill id → matching sellerId (or null for "all"). The mapping is hard-coded
-// because the dashboard knows about exactly two sellers today; adding a third
-// means adding a pill + entry here.
+// because the dashboard maps pill ids to seller usernames; adding another
+// seller means adding a pill + entry here.
 const SELLER_PILL_TO_ID = {
   all: null,
   mine: 'boilerpaulie',
   ryan: 'ryan_5050',
+  gamestop: 'gamestop',
 };
 // Each filter has a thematic stock pairing: Ryan wants to buy eBay, I want
 // to buy GameStop. Picking a filter swaps the ticker to match. The user can
@@ -60,6 +61,7 @@ const SELLER_FILTER_DEFAULT_TICKER = {
   all: 'MIXED',
   mine: 'GME',
   ryan: 'EBAY',
+  gamestop: 'EBAY',
 };
 const SELLER_FILTERS = Object.keys(SELLER_PILL_TO_ID);
 let currentSellerFilter = loadChoice('hchs.sellerFilter', SELLER_FILTERS, 'all');
@@ -73,6 +75,7 @@ function filterBySeller(items) {
 function sellerBadgeClass(sellerId) {
   if (sellerId === 'boilerpaulie') return 'seller-badge seller-badge-mine';
   if (sellerId === 'ryan_5050') return 'seller-badge seller-badge-ryan';
+  if (sellerId === 'gamestop') return 'seller-badge seller-badge-gamestop';
   return 'seller-badge';
 }
 
@@ -1157,7 +1160,7 @@ function renderBrokerage(snapshot, filteredEnded, filteredActive, priceForTicker
   setText(
     document.getElementById('brokerage-tagline'),
     multi
-      ? 'If every buyer had really paid half in stock \u2014 Ryan\u2019s in $EBAY, mine in $GME \u2014 here\u2019s how that other half is doing today:'
+      ? 'If every buyer had really paid half in stock \u2014 Ryan\u2019s and GameStop\u2019s in $EBAY, mine in $GME \u2014 here\u2019s how that other half is doing today:'
       : `If every buyer had really paid half in $${only?.ticker ?? activeSymbol} stock, here\u2019s how that other half is doing today:`,
   );
 
