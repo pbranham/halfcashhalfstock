@@ -6,13 +6,16 @@ import {
   ebayItemUrl,
   endedEbayUrl,
   escapeHtml,
+  formatAxisTicks,
   formatUsdOrDash,
   hiResImg,
   HOUR_MS,
   MINUTE_MS,
   postAdminAction,
   shortDate,
+  usdFitHtmlOrDash,
 } from '/shared.js';
+import { autoFitNumbers } from '/number-format.js';
 
 const params = new URLSearchParams(window.location.search);
 const itemId = params.get('id') || '';
@@ -159,14 +162,14 @@ function renderCurrentState(listing, bids) {
   let highCards = '';
   if (!ended) {
     highCards =
-      statCardHtml('Highest active bid', formatUsdOrDash(highestActive)) +
-      statCardHtml('Highest ever seen', formatUsdOrDash(highestEver));
+      statCardHtml('Highest active bid', usdFitHtmlOrDash(highestActive)) +
+      statCardHtml('Highest ever seen', usdFitHtmlOrDash(highestEver));
   } else if (highestEver > listing.currentPriceUsd + 0.005) {
-    highCards = statCardHtml('Highest bid tracked', formatUsdOrDash(highestEver));
+    highCards = statCardHtml('Highest bid tracked', usdFitHtmlOrDash(highestEver));
   }
 
   currentState.innerHTML =
-    statCardHtml(ended ? 'Final price' : 'Current price', formatUsdOrDash(listing.currentPriceUsd)) +
+    statCardHtml(ended ? 'Final price' : 'Current price', usdFitHtmlOrDash(listing.currentPriceUsd)) +
     statCardHtml('Bids', fmtCount(ebayCount), bidsSubline) +
     removedCard +
     highCards;
@@ -809,15 +812,18 @@ function drawChart() {
   // in compact mode (no margin) they move inside the plot, left-aligned
   // and nudged off the tick line — the standard mobile-finance pattern.
   const yTickValues = [priceMin, priceMin + priceRange / 2, priceMax];
+  const yTickLabels = formatAxisTicks(yTickValues);
   const yLeftLabels = yTickValues.map((p, i) => {
     const y = yPriceFor(p);
+    const full = formatUsdOrDash(p);
+    const tip = `<title>${escapeHtml(full)}</title>`;
     if (compact) {
       // Shift the min label up and the max label down so neither rides
       // the plot edge; the text floats over the plot background.
       const dy = i === 0 ? -4 : i === yTickValues.length - 1 ? 12 : 4;
-      return `<text x="${PAD.left + 4}" y="${(y + dy).toFixed(1)}" text-anchor="start" font-size="11" font-weight="500" fill="#5cdb95" opacity="0.9">${formatUsdOrDash(p)}</text>`;
+      return `<text x="${PAD.left + 4}" y="${(y + dy).toFixed(1)}" text-anchor="start" font-size="11" font-weight="500" fill="#5cdb95" opacity="0.9">${escapeHtml(yTickLabels[i])}${tip}</text>`;
     }
-    return `<text x="${PAD.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="12" font-weight="500" fill="#5cdb95" opacity="0.95">${formatUsdOrDash(p)}</text>`;
+    return `<text x="${PAD.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="12" font-weight="500" fill="#5cdb95" opacity="0.95">${escapeHtml(yTickLabels[i])}${tip}</text>`;
   }).join('');
 
   // Sampled-mode markers are hollow: each is "the price we observed at a
@@ -993,7 +999,7 @@ function renderBids(bids) {
       html += `<tr class="bid-row is-removed has-note">
         <td><button type="button" class="bid-note-toggle" data-note-id="${noteId}" aria-expanded="true" aria-label="Toggle removal note">▾</button><span class="bid-strike">${escapeHtml(fmtTime(bid.bidTime))}</span></td>
         <td><span class="bid-strike">${escapeHtml(bid.bidder || 'unknown')}</span></td>
-        <td class="numeric"><span class="bid-strike">${formatUsdOrDash(bid.bidAmountUsd)}</span></td>
+        <td class="numeric"><span class="bid-strike">${usdFitHtmlOrDash(bid.bidAmountUsd)}</span></td>
       </tr>
       <tr class="bid-note-row" id="${noteId}">
         <td colspan="3" class="bid-note-cell">
@@ -1004,7 +1010,7 @@ function renderBids(bids) {
       html += `<tr class="bid-row">
         <td>${escapeHtml(fmtTime(bid.bidTime))}</td>
         <td>${escapeHtml(bid.bidder || 'unknown')}</td>
-        <td class="numeric">${formatUsdOrDash(bid.bidAmountUsd)}</td>
+        <td class="numeric">${usdFitHtmlOrDash(bid.bidAmountUsd)}</td>
       </tr>`;
     }
   }
@@ -1075,7 +1081,7 @@ function renderSnapshots(snapshots) {
   for (const snap of sorted) {
     html += `<tr>
       <td>${escapeHtml(fmtTime(snap.observedAt))}</td>
-      <td class="numeric">${formatUsdOrDash(snap.currentPriceUsd)}</td>
+      <td class="numeric">${usdFitHtmlOrDash(snap.currentPriceUsd)}</td>
       <td class="numeric">${fmtCount(snap.currentBidCount)}</td>
       <td>${escapeHtml(fmtTime(snap.endsAt))}</td>
     </tr>`;
@@ -1191,3 +1197,5 @@ window.addEventListener('resize', () => {
 });
 
 load();
+
+autoFitNumbers();

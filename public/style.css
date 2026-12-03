@@ -1843,3 +1843,31 @@ summary:focus-visible,
   box-shadow: var(--shadow);
   padding: 1rem;
 }
+
+/* Big numbers (number-format.js): full value while it fits, compact K/M/B
+   when it would overflow; the full value stays on the tooltip and a tap
+   opens it (wrapping, never clipped). */
+.fit-num {
+  display: inline-block;
+  max-width: 100%;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.fit-num[data-state='compact'] {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.fit-num[data-pinned] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Let grid/flex children shrink below their content so .fit-num can measure. */
+.stat,
+.stat-card,
+.split-half,
+.item-bid,
+.most-recent-bid-amount,
+.bh-row > span {
+  min-width: 0;
+}
