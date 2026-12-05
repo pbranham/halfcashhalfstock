@@ -1,10 +1,11 @@
 node_modules
 dist
 coverage
-.git
 .github
 test
 *.md
+!CHANGELOG.md
+!scripts/require_release_notes.py
 .env
 .env.*
 .vscode
