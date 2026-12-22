@@ -5,8 +5,9 @@
 Production `https://halfcashhalfstock.onrender.com`, dev
 `https://halfcashhalfstock-dev.onrender.com` (URLs recorded by the owner; not
 verifiable from the repo — check the Render dashboard for which branch each
-service deploys). CI (`.github/workflows`) runs lint, typecheck, test, build
-on pushes to `main` and on PRs. Setup, env vars, and Docker/Render steps:
+service deploys). CI (`.github/workflows/ci.yml` -> cove `standard-ci.yml`, on
+self-hosted `ci` runners) runs `scripts/ci-local.sh` (lint, typecheck, test,
+build) on pushes to `main` and on PRs. Setup, env vars, and Docker/Render steps:
 `README.md`.
 
 ## Operational health

@@ -1,24 +1,16 @@
-name: CI
-
+# The repo's one CI entrypoint. Everything it runs is defined once in
+# pbranham/cove (.github/workflows/standard-ci.yml, on [self-hosted, ci]),
+# pinned to a cove main commit; workflow placement is declared in .cove.json.
+# The check list it runs is scripts/ci-local.sh.
+name: ci
 on:
   push:
     branches: [main]
   pull_request:
-
 permissions:
   contents: read
-
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+  ci:
+    uses: pbranham/cove/.github/workflows/standard-ci.yml@79f79752ceb9b356c283558ceaf1a613f18b25ec  # cove main, 2026-12-22
+    with:
+      node_version: "22"
