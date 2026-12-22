@@ -1,6 +1,7 @@
 # halfcashhalfstock
 
-Live monitor for [Ryan Cohen's eBay auctions](https://www.ebay.com/usr/ryan_5050),
+Live monitor for eBay auctions from [Ryan Cohen](https://www.ebay.com/usr/ryan_5050),
+[boilerpaulie](https://www.ebay.com/usr/boilerpaulie), and [GameStop](https://www.ebay.com/usr/gamestop),
 expressed as the **half cash + half stock** equivalent at the live market
 price — a nod to GameStop's proposed cash-and-stock bid for eBay.
 
@@ -115,8 +116,10 @@ automatically.
 | `EBAY_DEV_ID`             | no       | —             | Required for Trading API (per-bid timestamps)                      |
 | `EBAY_USER_TOKEN`         | no       | —             | Auth'n'Auth user token; alternative to file                        |
 | `EBAY_USER_TOKEN_FILE`    | no       | `.cache/...`  | Path to JSON file containing the user token                        |
-| `EBAY_SELLER_IDS`         | no       | `boilerpaulie,ryan_5050` | Comma-separated seller usernames to track. Legacy `EBAY_SELLER_ID` (single value) is accepted as a fallback. |
-| `EBAY_SELLER_TICKERS`     | no       | `boilerpaulie:GME,ryan_5050:EBAY` | `seller:TICKER,...` pairing for "By seller" valuation; sellers absent from the map use `STOCK_SYMBOL` |
+| `EBAY_SELLER_IDS`         | no       | `boilerpaulie,ryan_5050,gamestop` | Comma-separated seller usernames to track. Legacy `EBAY_SELLER_ID` (single value) is accepted as a fallback. |
+| `EBAY_SELLER_TICKERS`     | no       | `boilerpaulie:GME,ryan_5050:EBAY,gamestop:EBAY` | `seller:TICKER,...` pairing for "By seller" valuation; sellers absent from the map use `STOCK_SYMBOL` |
+| `EBAY_RATE_LIMIT_DEFER_SELLERS` | no | `boilerpaulie,ryan_5050` | Sellers polled less often after an eBay rate-limit response. `none` defers nobody. |
+| `EBAY_RATE_LIMIT_DEFER_MS` | no | `900000` (15 min) | How long deferred sellers are skipped after a rate-limit response. |
 | `EBAY_MARKETPLACE_ID`     | no       | `EBAY_US`     | eBay marketplace                                                   |
 | `FINNHUB_API_KEY`         | no       | —             | Live stock quotes (sole provider); without it quotes fail          |
 | `STOCK_SYMBOL`            | no       | `EBAY`        | Default ticker for the stock half of the math                      |

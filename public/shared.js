@@ -1,6 +1,16 @@
 // Helpers every page (dashboard, item audit, admin) shares. One home each —
 // pages import what they need instead of keeping their own copies.
 
+import {
+  fitNumberHtml,
+  formatCompact,
+  formatNumberFull,
+  formatSharesCompact,
+  formatSharesFull,
+  formatUsdCompact,
+  setFitNumber,
+} from '/number-format.js';
+
 // localStorage key holding the admin bearer token (set on /admin, read by
 // the item page's admin tools).
 export const ADMIN_TOKEN_KEY = 'hchs.admin.token';
@@ -106,4 +116,54 @@ export function formatUsdOrDash(n, dash = '—') {
 // A date as the short "May 14" form (viewer's locale).
 export function shortDate(when) {
   return new Date(when).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+// Big-number display (compact K/M/B, axis scaling, fit-to-space): one home,
+// number-format.js. Re-exported so pages import it alongside the other helpers.
+export {
+  formatCompact,
+  formatUsdCompact,
+  formatSharesFull,
+  formatSharesCompact,
+  formatNumberFull,
+  formatAxisTicks,
+  setFitNumber,
+  fitNumbers,
+  autoFitNumbers,
+} from '/number-format.js';
+
+// A dollar amount as an element that shows in full and drops to compact
+// ($100,000,000.00 → $100M, full value on hover/tap) only when it won't fit.
+export function usdNode(n, tag = 'span') {
+  const node = document.createElement(tag);
+  return setFitNumber(node, formatUsd(n), formatUsdCompact(n));
+}
+export function usdNodeOrDash(n, dash = '—') {
+  return n === null || n === undefined ? document.createTextNode(dash) : usdNode(n);
+}
+
+// Share quantities (always four decimal places in full: 458,505.2728 → 458.51K).
+export function sharesNode(n, tag = 'span') {
+  const node = document.createElement(tag);
+  return setFitNumber(node, formatSharesFull(n), formatSharesCompact(n));
+}
+
+// Plain counts (listings, bids): 1,234,567 → 1.23M, same fit/hover/tap rule.
+export function intNode(n, tag = 'span') {
+  const node = document.createElement(tag);
+  return setFitNumber(node, formatNumberFull(n), formatCompact(n));
+}
+
+// The same as an HTML string (for innerHTML templates), and its dash-for-null twin.
+export function usdFitHtml(n) {
+  return fitNumberHtml(formatUsd(n), formatUsdCompact(n));
+}
+export function usdFitHtmlOrDash(n, dash = '—') {
+  return n === null || n === undefined ? dash : usdFitHtml(n);
+}
+export function intFitHtml(n) {
+  return fitNumberHtml(formatNumberFull(n), formatCompact(n));
+}
+export function intFitHtmlOrDash(n, dash = '—') {
+  return n === null || n === undefined ? dash : intFitHtml(n);
 }

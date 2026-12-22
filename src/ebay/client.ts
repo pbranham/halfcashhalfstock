@@ -5,10 +5,34 @@ export class EbayApiError extends Error {
     readonly status: number,
     message: string,
     readonly body?: string,
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'EbayApiError';
   }
+}
+
+// eBay signals quota pressure as HTTP 429, and sometimes as 403/503 with
+// rate-limit wording. Retry-After, when present, is the server's asked delay.
+export function isEbayRateLimitError(err: unknown): err is EbayApiError {
+  if (!(err instanceof EbayApiError)) return false;
+  if (err.status === 429) return true;
+  if (err.status === 403 || err.status === 503) {
+    return /rate.?limit|too many requests|quota/i.test(`${err.message} ${err.body ?? ''}`);
+  }
+  return false;
+}
+
+export function parseRetryAfterMs(header: string | null, now = Date.now()): number | undefined {
+  if (!header) return undefined;
+  const trimmed = header.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : undefined;
+  }
+  const when = Date.parse(trimmed);
+  if (Number.isNaN(when)) return undefined;
+  return Math.max(0, when - now);
 }
 
 export interface EbayClientOptions {
@@ -55,7 +79,8 @@ export class EbayClient {
       const body = await res.text().catch(() => '');
       const trimmed = body.slice(0, 500);
       const suffix = trimmed ? `: ${trimmed}` : '';
-      throw new EbayApiError(res.status, `eBay ${res.status} on ${path}${suffix}`, trimmed);
+      const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'));
+      throw new EbayApiError(res.status, `eBay ${res.status} on ${path}${suffix}`, trimmed, retryAfterMs);
     }
 
     return (await res.json()) as T;

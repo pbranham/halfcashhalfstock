@@ -26,7 +26,9 @@ function withTokenFile(json: unknown, fn: (tokenFile: string) => void): void {
 describe('loadConfig', () => {
   it('applies defaults when only minimal env is provided', () => {
     const cfg = loadConfig({});
-    expect(cfg.sellerIds).toEqual(['boilerpaulie', 'ryan_5050']);
+    expect(cfg.sellerIds).toEqual(['boilerpaulie', 'ryan_5050', 'gamestop']);
+    expect(cfg.rateLimitDeferSellerIds).toEqual(['boilerpaulie', 'ryan_5050']);
+    expect(cfg.EBAY_RATE_LIMIT_DEFER_MS).toBe(15 * 60 * 1000);
     expect(cfg.EBAY_MARKETPLACE_ID).toBe('EBAY_US');
     expect(cfg.STOCK_SYMBOL).toBe('EBAY');
     expect(cfg.PORT).toBe(3000);
@@ -62,12 +64,24 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ EBAY_SELLER_IDS: ', , ' })).toThrow(/empty list/);
   });
 
-  it('defaults the seller→ticker pairing (boilerpaulie→GME, ryan_5050→EBAY)', () => {
+  it('defaults the seller→ticker pairing (boilerpaulie→GME, ryan_5050 and gamestop→EBAY)', () => {
     const cfg = loadConfig({});
     expect(resolveSellerTicker(cfg, 'boilerpaulie')).toBe('GME');
     expect(resolveSellerTicker(cfg, 'ryan_5050')).toBe('EBAY');
+    expect(resolveSellerTicker(cfg, 'gamestop')).toBe('EBAY');
     // Unknown seller falls back to the site default stock.
     expect(resolveSellerTicker(cfg, 'someone_else')).toBe('EBAY');
+  });
+
+  it('parses EBAY_RATE_LIMIT_DEFER_SELLERS and treats none as an empty list', () => {
+    expect(loadConfig({ EBAY_RATE_LIMIT_DEFER_SELLERS: 'alice, bob' }).rateLimitDeferSellerIds).toEqual([
+      'alice',
+      'bob',
+    ]);
+    expect(loadConfig({ EBAY_RATE_LIMIT_DEFER_SELLERS: 'none' }).rateLimitDeferSellerIds).toEqual([]);
+    expect(() => loadConfig({ EBAY_RATE_LIMIT_DEFER_SELLERS: 'bad;id' })).toThrow(
+      /Invalid seller id in EBAY_RATE_LIMIT_DEFER_SELLERS/,
+    );
   });
 
   it('lists distinct mixed-valuation tickers, default stock first', () => {

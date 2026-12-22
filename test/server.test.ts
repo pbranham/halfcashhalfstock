@@ -277,6 +277,32 @@ describe('page + static routes', () => {
     expect(js.headers.get('content-type')).toMatch(/javascript/);
   });
 
+  // Browsers fetch /favicon.ico unprompted and iOS ignores SVG icons, so every
+  // icon the pages and manifest advertise (plus /favicon.ico) must resolve to
+  // a real image, never the HTML 404 page.
+  it('serves every advertised icon as an image', async () => {
+    await startApp();
+    const iconUrls = new Set<string>(['/favicon.ico']);
+    for (const p of ['/', '/admin', '/item']) {
+      const html = await (await fetch(`${baseUrl}${p}`)).text();
+      const hrefs = [...html.matchAll(/<link[^>]*rel="(?:[^"]*\s)?(?:icon|apple-touch-icon)"[^>]*>/g)].map(
+        (m) => /href="([^"]+)"/.exec(m[0])?.[1],
+      );
+      expect(hrefs.length, `${p} declares an icon`).toBeGreaterThan(0);
+      for (const h of hrefs) iconUrls.add(h as string);
+    }
+    const manifest = (await (await fetch(`${baseUrl}/manifest.webmanifest`)).json()) as {
+      icons: { src: string }[];
+    };
+    for (const i of manifest.icons) iconUrls.add(i.src);
+    for (const u of iconUrls) {
+      const res = await fetch(`${baseUrl}${u}`);
+      expect(res.status, u).toBe(200);
+      expect(res.headers.get('content-type'), u).toMatch(/^image\//);
+      expect((await res.arrayBuffer()).byteLength, u).toBeGreaterThan(100);
+    }
+  });
+
   it('404s an unknown path', async () => {
     await startApp();
     expect((await fetch(`${baseUrl}/nope`)).status).toBe(404);

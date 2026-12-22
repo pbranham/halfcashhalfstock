@@ -78,8 +78,14 @@ comfortably under it:
   safe); 15s = 5,760/day (over budget).
 - **Adaptive seller polling** (`createAdaptiveSellerFetch`): a seller that
   comes back with zero active listings is skipped for 30 min before we
-  check again. With Ryan currently dormant, the background loop costs ~1
-  call per tick instead of N-sellers calls per tick.
+  check again. With a seller dormant, the background loop costs one call
+  per *active* seller per tick, not one per configured seller. After an
+  eBay rate-limit response (HTTP 429, or 403/503 with rate-limit wording),
+  sellers in `EBAY_RATE_LIMIT_DEFER_SELLERS` (default `boilerpaulie` and
+  `ryan_5050`) are skipped for `EBAY_RATE_LIMIT_DEFER_MS` (default 15 min)
+  and served from the last good result; other sellers keep the normal
+  cadence. Poll frequency is never increased. Tests:
+  `test/seller-poll.test.ts`.
 - **Ticker queue scoping** (`TickerQueue`): the passive price-poll refreshes
   only EBAY + GME forever, plus any custom ticker viewed within the last
   30 min. Custom tickers age out so we don't hammer Finnhub for every

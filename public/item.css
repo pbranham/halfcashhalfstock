@@ -109,6 +109,13 @@
   gap: 0.75rem;
 }
 
+/* Match the dashboard: two columns on phones so price cards compact. */
+@media (max-width: 600px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .stat-card {
   background: var(--bg-elev);
   border: 1px solid var(--border);
