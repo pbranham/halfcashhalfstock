@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "stack": "node",
+  "visibility": "public",
+  "workflows": {
+    "ci.yml": "ci"
+  },
+  "deploy": {
+    "target": "render",
+    "health": "https://halfcashhalfstock.onrender.com/api/health",
+    "watch_minutes": 15
+  },
+  "secrets": {
+    "store": "render",
+    "names": [
+      "EBAY_APP_ID",
+      "EBAY_CERT_ID",
+      "EBAY_DEV_ID",
+      "EBAY_USER_TOKEN",
+      "FINNHUB_API_KEY",
+      "DATABASE_URL",
+      "ADMIN_TOKEN",
+      "LOGO_DEV_TOKEN"
+    ]
+  },
+  "agent_docs": {
+    "CLAUDE.md": 127
+  }
+}

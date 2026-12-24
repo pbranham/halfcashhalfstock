@@ -5,9 +5,12 @@
 Production `https://halfcashhalfstock.onrender.com`, dev
 `https://halfcashhalfstock-dev.onrender.com` (URLs recorded by the owner; not
 verifiable from the repo — check the Render dashboard for which branch each
-service deploys). CI (`.github/workflows`) runs lint, typecheck, test, build
-on pushes to `main` and on PRs. Setup, env vars, and Docker/Render steps:
-`README.md`.
+service deploys). CI (`.github/workflows/ci.yml`) calls cove's
+`standard-ci.yml` on a `[self-hosted, ci]` runner on pushes to `main` and on
+PRs: `cove check`, then `scripts/ci-local.sh` (npm ci, lint, typecheck, test,
+build), the same list cove's pre-push hook runs. Repo standard manifest
+(stack, runner placement, deploy, secret names, agent-doc budgets):
+`.cove.json`. Setup, env vars, and Docker/Render steps: `README.md`.
 
 ## Operational health
 

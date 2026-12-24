@@ -8,17 +8,10 @@ on:
 permissions:
   contents: read
 
+# The one CI definition lives in cove (standard-ci.yml, runs on [self-hosted, ci]):
+# cove check, then scripts/ci-local.sh. Change checks in scripts/ci-local.sh.
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+  ci:
+    uses: pbranham/cove/.github/workflows/standard-ci.yml@f2c0bc8bf01de9753aa803ce45c210c4075e5ad5
+    with:
+      node_version: '22'
