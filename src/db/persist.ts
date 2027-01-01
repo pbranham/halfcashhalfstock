@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { Listing } from '../ebay/seller.js';
 import { highestBidAmount, normalizeTradingItemId, type BidRecord } from '../ebay/trading.js';
 import { daysAgo, isoOrNull, msAgo } from '../time.js';
+import { dbJson, dbText } from './text.js';
 
 // A pool or a checked-out client inside a transaction — both can run queries.
 type Queryable = Pick<Pool | PoolClient, 'query'>;
@@ -24,7 +25,7 @@ async function insertRows(
     `INSERT INTO ${table} (${columns.join(', ')})
      VALUES ${placeholders}
      ${tail}`,
-    rows.flat(),
+    rows.flat().map((value) => (typeof value === 'string' ? dbText(value) : value)),
   );
   return res.rowCount ?? 0;
 }
@@ -71,7 +72,7 @@ export async function upsertListing(pool: Pool, listing: Listing): Promise<void>
     [
       listing.itemId,
       listing.sellerId,
-      listing.title,
+      dbText(listing.title),
       listing.imageUrl,
       listing.itemWebUrl,
       listing.isAuction,
@@ -135,53 +136,6 @@ export async function insertBids(
   return insertBidRows(pool, itemId, bids.filter(isStorableBid));
 }
 
-export async function reconcileBids(
-  pool: Pool,
-  itemId: string,
-  freshBids: readonly BidRecord[],
-): Promise<{ inserted: number; removed: number }> {
-  const existing = await pool.query<{
-    bidder: string;
-    bid_time: Date;
-    bid_amount_usd: string;
-  }>(
-    `SELECT bidder, bid_time, bid_amount_usd
-     FROM bids
-     WHERE item_id = $1 AND removed_at IS NULL`,
-    [itemId],
-  );
-
-  const freshKeys = new Set(
-    freshBids
-      .filter((b) => b.bidTime && Number.isFinite(b.bidAmount))
-      .map((b) => `${b.bidder || 'unknown'}|${new Date(b.bidTime).toISOString()}`),
-  );
-
-  const toMarkRemoved = existing.rows.filter((row) => {
-    const key = `${row.bidder}|${row.bid_time.toISOString()}`;
-    return !freshKeys.has(key);
-  });
-
-  let removed = 0;
-  if (toMarkRemoved.length > 0) {
-    const values: unknown[] = [itemId];
-    const clauses = toMarkRemoved.map((row) => {
-      const base = values.length + 1;
-      values.push(row.bidder, row.bid_time);
-      return `(bidder = $${base} AND bid_time = $${base + 1})`;
-    });
-    const res = await pool.query(
-      `UPDATE bids SET removed_at = NOW()
-       WHERE item_id = $1 AND removed_at IS NULL AND (${clauses.join(' OR ')})`,
-      values,
-    );
-    removed = res.rowCount ?? 0;
-  }
-
-  const inserted = freshBids.length > 0 ? await insertBids(pool, itemId, freshBids) : 0;
-  return { inserted, removed };
-}
-
 // Carries the retraction timestamp alongside the standard BidRecord fields.
 // Mirrors RetractedBid from src/ebay/viewbids.ts but kept local to persist so
 // this module doesn't depend on the eBay subdirectory.
@@ -206,9 +160,9 @@ export interface ReconcileOptions {
   // an empty bids array is treated as a failed parse and refused.
   knownZeroBids?: boolean;
   // When reconciling down to zero active bids, set listings.current_price_usd
-  // to this value (typically the starting bid). If omitted, the column is
-  // left at whatever's already there.
-  zeroBidsPriceUsd?: number;
+  // to this value (typically the starting bid). If omitted or null, the column
+  // is left at whatever's already there.
+  zeroBidsPriceUsd?: number | null;
 }
 
 export async function reconcileItemBids(
@@ -231,9 +185,9 @@ export async function reconcileItemBids(
     throw new Error('reconcileItemBids: refusing to replace bids with zero valid rows');
   }
   const validRetracted = retracted.filter((b) => b.removedAt && isStorableBid(b));
-  const finalPriceUsd = valid.length > 0
+  const newPriceUsd = valid.length > 0
     ? highestBidAmount(valid)
-    : (options.zeroBidsPriceUsd ?? 0);
+    : (options.zeroBidsPriceUsd ?? null);
   const bidCount = valid.length;
 
   const client = await pool.connect();
@@ -254,18 +208,22 @@ export async function reconcileItemBids(
     // this item" — the item page's data-source label keys off it. (This
     // statement previously stamped the vestigial last_backfilled_at column
     // from the removed GetAllBidders backfill system.)
-    await client.query(
+    const updated = await client.query<{ current_price_usd: string }>(
       `UPDATE listings
-       SET current_price_usd = $2, current_bid_count = $3, bids_imported_at = NOW()
-       WHERE item_id = $1`,
-      [itemId, finalPriceUsd, bidCount],
+       SET current_price_usd = COALESCE($2, current_price_usd), current_bid_count = $3, bids_imported_at = NOW()
+       WHERE item_id = $1
+       RETURNING current_price_usd`,
+      [itemId, newPriceUsd, bidCount],
     );
+    const listing = updated.rows[0];
+    // Bids for an item no page can show would otherwise be stored for good.
+    if (!listing) throw new Error(`reconcileItemBids: no stored listing ${itemId}`);
     await client.query('COMMIT');
     return {
       deleted: del.rowCount ?? 0,
       inserted,
       retractedInserted,
-      finalPriceUsd,
+      finalPriceUsd: Number(listing.current_price_usd),
       bidCount,
     };
   } catch (err) {
@@ -298,7 +256,7 @@ export async function persistSnapshot(
     await insertListingSnapshotIfChanged(pool, listing);
     listingsTouched += 1;
     if (bids && bids.length > 0) {
-      // NOTE: we deliberately do NOT call reconcileBids here. eBay's
+      // Append-only: bids are never marked removed here. eBay's
       // GetAllBidders API returns one entry per unique bidder (their
       // highest bid), not every individual bid. So when a bidder re-bids,
       // their old DB entry won't match the new API response — but that
@@ -665,7 +623,7 @@ export async function upsertItemDetails(pool: Pool, details: ItemDetails): Promi
          description_html = $3,
          details_fetched_at = NOW()
      WHERE item_id = $1`,
-    [details.itemId, JSON.stringify(details.additionalImages), details.descriptionHtml],
+    [details.itemId, dbJson(details.additionalImages), dbText(details.descriptionHtml)],
   );
 }
 

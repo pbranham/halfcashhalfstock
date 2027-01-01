@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { silentLogger } from './helpers.js';
+import { getItemXml, silentLogger } from './helpers.js';
 import type { Pool } from 'pg';
 import { reconcileFinalsForItems } from '../src/reconcile-finals.js';
 
@@ -12,18 +12,6 @@ function xml(body: string) {
   return new Response(body, { status: 200 });
 }
 
-const SUCCESS = (price: number, bidCount: number, status = 'Completed') => `<?xml version="1.0"?>
-<GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents">
-  <Ack>Success</Ack>
-  <Item>
-    <SellingStatus>
-      <CurrentPrice currencyID="USD">${price}</CurrentPrice>
-      <BidCount>${bidCount}</BidCount>
-      <ListingStatus>${status}</ListingStatus>
-    </SellingStatus>
-  </Item>
-</GetItemResponse>`;
-
 const FAILURE = `<?xml version="1.0"?>
 <GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents">
   <Ack>Failure</Ack>
@@ -35,7 +23,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('reconcileFinalsForItems', () => {
   it('writes finals via updateEndedListingFinals for eligible items', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(xml(SUCCESS(1234.5, 17)));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(xml(getItemXml(1234.5, 17)));
     const { pool, query } = makePool();
     const out = await reconcileFinalsForItems({
       pool,
@@ -55,7 +43,7 @@ describe('reconcileFinalsForItems', () => {
   });
 
   it('skips with reason when status is not Completed/Ended', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(xml(SUCCESS(10, 1, 'Active')));
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(xml(getItemXml(10, 1, 'Active')));
     const { pool, query } = makePool();
     const out = await reconcileFinalsForItems({
       pool,
@@ -101,7 +89,7 @@ describe('reconcileFinalsForItems', () => {
   it('caps the number of items processed by maxItems', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(xml(SUCCESS(1, 1)));
+      .mockResolvedValue(xml(getItemXml(1, 1)));
     const { pool } = makePool();
     await reconcileFinalsForItems({
       pool,
@@ -130,7 +118,7 @@ describe('trading auth failure streak', () => {
     expect(getTradingAuthFailureStreak()).toBe(3);
 
     vi.restoreAllMocks();
-    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(xml(SUCCESS(10, 2))));
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(xml(getItemXml(10, 2))));
     await reconcileFinalsForItems({
       pool,
       userToken: 'tok',

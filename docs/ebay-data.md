@@ -176,7 +176,9 @@ Implementation:
   When the optional `retracted` array is non-empty, each retraction is
   inserted with `removed_at = bid.removedAt` so the item-page bid timeline
   shows it with strikethrough/retraction-detected styling. Final price and
-  bid count come from active bids only — matching eBay's "Bids" count.
+  bid count come from active bids only — matching eBay's "Bids" count. With no
+  active bids the price is the page's starting bid, or stays as stored when the
+  page doesn't show one. An item with no stored listing is refused.
 - Two admin actions: `list_ended_for_reconcile` (fast, no fetching — just
   returns the ended items with current state) and `import_viewbids_html`
   (`{itemId, html}` paste action). **Works for live auctions too** — no

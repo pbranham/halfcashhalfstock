@@ -29,6 +29,7 @@ src/
     pool.ts                  pg.Pool factory
     migrate.ts               filesystem-driven migration runner (atomic per file)
     persist.ts               every DB read/write the app does
+    text.ts                  dbText / dbJson: eBay text as Postgres accepts it
   ebay/
     auth.ts                  Browse API OAuth client_credentials, cached
     client.ts                generic Browse API HTTP wrapper
@@ -43,6 +44,8 @@ src/
 public/
   index.html  app.js         dashboard (active + recently ended)
   item.html   item.js        per-item audit page (gallery + description iframe)
+  price-history.js           item page's visible-price reconstruction (proxy bidding, starting price); pure, unit-tested
+  holdings.js                dashboard money maths (totals, The Other Half positions/lots/P&L, value over time); pure, unit-tested
   admin.html  admin.js       admin dashboard + maintenance actions
   head-common.html           the one shared <head> (meta/theme-init/style.css/icon) for admin.html + item.html;
                              src/server.ts expands the <!--#head-common--> marker when serving those two pages
@@ -115,10 +118,10 @@ hits when the snapshot cache misses.
   has a past-TTL row, we serve the stale row and set `degraded=true`. The
   snapshot endpoint surfaces that as `snapshot.degraded` so the frontend
   shows an amber banner instead of zeroes.
-- **Null-byte sanitization in cache writes** (`storeDb`): strips `\u0000`
-  escapes before JSONB insert — Postgres JSONB rejects the whole document
-  if any string contains one, even though RFC 8259 permits them. Tripped
-  on an eBay title; regression-tested.
+- **Null-byte sanitization in DB writes** (`dbText` / `dbJson`): cached
+  payloads, listing titles, descriptions and gallery URLs lose any U+0000
+  before the write — Postgres TEXT and JSONB reject the whole value
+  otherwise. Tripped on an eBay title; regression-tested.
 - **Defensive math at the snapshot boundary** (`isSplittablePrice`):
   every `splitHalfCashHalfStock` call goes through a `Number.isFinite +
   non-negative` predicate so a malformed cached payload or unexpected

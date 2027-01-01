@@ -21,12 +21,14 @@ export class ChainedPriceProvider implements PriceProvider {
 
   async getQuote(symbol: string): Promise<PriceQuote> {
     const failures: string[] = [];
+    let unknownSymbol = true;
     for (const provider of this.#providers) {
       try {
         return await provider.getQuote(symbol);
       } catch (err) {
         const reason = errorMessage(err);
         failures.push(`${provider.name}: ${reason}`);
+        unknownSymbol &&= err instanceof PriceProviderError && err.unknownSymbol;
         this.#logger?.warn('price provider failed, trying next', {
           provider: provider.name,
           symbol,
@@ -34,6 +36,11 @@ export class ChainedPriceProvider implements PriceProvider {
         });
       }
     }
-    throw new PriceProviderError(this.name, `all providers failed: ${failures.join('; ')}`);
+    throw new PriceProviderError(
+      this.name,
+      `all providers failed: ${failures.join('; ')}`,
+      undefined,
+      unknownSymbol,
+    );
   }
 }

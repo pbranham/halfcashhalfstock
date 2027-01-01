@@ -9,6 +9,8 @@ import {
   readBidsForItem,
   readDailyOhlc,
   reconcileItemBids,
+  upsertFeedback,
+  upsertItemDetails,
   upsertListing,
 } from '../src/db/persist.js';
 import type { Listing } from '../src/ebay/seller.js';
@@ -35,6 +37,38 @@ const LISTING: Listing = {
   buyingOptions: ['AUCTION'],
   isAuction: true,
 };
+
+describe('null bytes in eBay text', () => {
+  const NUL = String.fromCharCode(0);
+
+  it('are dropped from the title, description and gallery (Postgres rejects them)', async () => {
+    const pool = makePool();
+    await upsertListing(pool as unknown as Pool, { ...LISTING, title: `Cohen${NUL} Plush` });
+    await upsertItemDetails(pool as unknown as Pool, {
+      itemId: LISTING.itemId,
+      additionalImages: [`https://i.ebayimg.com/${NUL}y.jpg`],
+      descriptionHtml: `<p>literal \\u0000 stays${NUL}</p>`,
+    });
+    const [listing, details] = pool.query.mock.calls.map(([, params]) => params as unknown[]);
+    expect(listing?.[2]).toBe('Cohen Plush');
+    expect(details).toEqual([
+      LISTING.itemId,
+      '["https://i.ebayimg.com/y.jpg"]',
+      '<p>literal \\u0000 stays</p>',
+    ]);
+  });
+
+  it('are dropped from feedback, so one comment cannot fail the whole batch', async () => {
+    const pool = makePool();
+    const row = { itemId: LISTING.itemId, commentingUser: 'a', commentType: 'Positive', commentTime: '2026-05-15T00:00:00Z' };
+    await upsertFeedback(pool as unknown as Pool, [
+      { ...row, commentText: `Great${NUL} seller` },
+      { ...row, commentText: null },
+    ]);
+    const params = pool.query.mock.calls[0]?.[1] as unknown[];
+    expect([params[3], params[8]]).toEqual(['Great seller', null]);
+  });
+});
 
 describe('upsertListing', () => {
   it('issues a single INSERT ... ON CONFLICT statement with all listing fields', async () => {
@@ -117,9 +151,16 @@ describe('insertBids', () => {
 });
 
 describe('reconcileItemBids', () => {
-  function makeTxPool() {
+  const STORED_PRICE = '250.00';
+
+  // A database holding the listing at STORED_PRICE (unless it has none).
+  function makeTxPool({ stored = true } = {}) {
     const client = {
-      query: vi.fn().mockImplementation((sql: string) => {
+      query: vi.fn().mockImplementation((sql: string, params?: unknown[]) => {
+        if (/^UPDATE listings/.test(sql) && stored) {
+          const kept = /COALESCE\(\$2, current_price_usd\)/.test(sql) ? STORED_PRICE : null;
+          return Promise.resolve({ rows: [{ current_price_usd: params?.[1] ?? kept }], rowCount: 1 });
+        }
         if (/^DELETE/.test(sql)) return Promise.resolve({ rows: [], rowCount: 8 });
         if (/^INSERT/.test(sql)) return Promise.resolve({ rows: [], rowCount: 12 });
         return Promise.resolve({ rows: [], rowCount: 0 });
@@ -211,6 +252,22 @@ describe('reconcileItemBids', () => {
     expect(sqls[sqls.length - 1]).toBe('COMMIT');
   });
 
+  it('keeps the stored price when a zero-bid page has no starting bid', async () => {
+    const { pool } = makeTxPool();
+    const result = await reconcileItemBids(pool as unknown as Pool, 'v1|336|0', [], [], {
+      knownZeroBids: true,
+      zeroBidsPriceUsd: null,
+    });
+    expect(result.finalPriceUsd).toBe(Number(STORED_PRICE));
+  });
+
+  it('stores nothing for an item that has no listing', async () => {
+    const { pool, client } = makeTxPool({ stored: false });
+    await expect(reconcileItemBids(pool as unknown as Pool, 'v1|404|0', BIDS)).rejects.toThrow(/no stored listing/);
+    expect(sqlOf(client.query).at(-1)).toBe('ROLLBACK');
+    expect(client.release).toHaveBeenCalledOnce();
+  });
+
   it('rolls back when a query fails mid-transaction', async () => {
     const { pool, client } = makeTxPool();
     client.query.mockImplementation((sql: string) => {
@@ -250,6 +307,15 @@ describe('persistSnapshot', () => {
     expect(sqls.some((s) => /INSERT INTO listings/.test(s))).toBe(true);
     expect(sqls.some((s) => /INSERT INTO listing_snapshots/.test(s))).toBe(true);
     expect(sqls.some((s) => /INSERT INTO bids/.test(s))).toBe(true);
+  });
+
+  it('skips a listing with no item id instead of failing the batch', async () => {
+    const { pool, result } = await persistWithOneBid([
+      { listing: { ...LISTING, itemId: undefined as unknown as string }, bids: null },
+    ]);
+
+    expect(result.listings).toBe(1);
+    expect(sqlOf(pool.query).filter((s) => /INSERT INTO listings/.test(s))).toHaveLength(1);
   });
 
   it('does NOT mark bids as removed (reconciliation disabled)', async () => {

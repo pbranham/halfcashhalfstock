@@ -888,14 +888,15 @@ export function createApp(deps: Deps): express.Express {
   });
 
   // Global JSON parser stays tight at 10kb, but skips the cleanup route: its
-  // import_viewbids_html action accepts a pasted eBay page (100KB+).
+  // import_viewbids_html action accepts a pasted eBay page (100KB+), read
+  // only after the admin token checks out.
   const globalJson = express.json({ limit: '10kb' });
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.path === '/api/admin/cleanup') return next();
     return globalJson(req, res, next);
   });
 
-  app.post('/api/admin/cleanup', express.json({ limit: '4mb' }), apiLimiter, requireAdminToken, async (req: Request, res: Response, next: NextFunction) => {
+  app.post('/api/admin/cleanup', apiLimiter, requireAdminToken, express.json({ limit: '4mb' }), async (req: Request, res: Response, next: NextFunction) => {
     if (!hasDb(deps, res, 'cleanup_unavailable')) return;
     try {
       const body = req.body as {
@@ -930,6 +931,11 @@ export function createApp(deps: Deps): express.Express {
         const to = body?.to?.trim() ?? '';
         if (!from || !ENVIRONMENT_RE.test(from) || !to || !ENVIRONMENT_RE.test(to)) {
           res.status(400).json({ error: 'bad_request', detail: 'invalid from/to environment' });
+          return;
+        }
+        // Every row would count as a leftover below and be deleted.
+        if (from === to) {
+          res.status(400).json({ error: 'bad_request', detail: 'from and to are the same environment' });
           return;
         }
         const reqUpd = await deps.db.query(
@@ -1438,9 +1444,9 @@ async function main(): Promise<void> {
     const environment = config.APP_ENVIRONMENT ?? config.NODE_ENV;
     requestStats = new RequestStatsCollector(db, environment);
     requestStats.start();
-    requestStats.purgeOldStats().catch((err: unknown) => {
+    requestStats.rollupAndPurge().catch((err: unknown) => {
       const message = errorMessage(err);
-      log.warn('request stats purge failed', { error: message });
+      log.warn('request stats rollup failed', { error: message });
     });
   }
 

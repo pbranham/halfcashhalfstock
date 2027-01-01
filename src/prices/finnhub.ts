@@ -38,7 +38,12 @@ export class FinnhubProvider implements PriceProvider {
       Accept: 'application/json',
     })) as FinnhubQuoteResponse;
     if (typeof body.c !== 'number' || body.c <= 0) {
-      throw new PriceProviderError(this.name, `invalid quote payload for ${symbol}`);
+      throw new PriceProviderError(
+        this.name,
+        `invalid quote payload for ${symbol}`,
+        undefined,
+        body.c === 0, // how Finnhub answers a symbol it doesn't know
+      );
     }
 
     const asOf = epochSecondsIso(body.t);

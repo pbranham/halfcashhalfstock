@@ -32,9 +32,6 @@ function compactFormat(currency, digits) {
 const COMPACT_FROM = 1000;
 
 // Full value: $100,000,000.00 / 1,234,567 / 458,505.2728 shares.
-export function formatUsdFull(n) {
-  return usdFull.format(n);
-}
 export function formatNumberFull(n, formatter = intFull) {
   return formatter.format(n);
 }

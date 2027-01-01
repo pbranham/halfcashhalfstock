@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { errorMessage } from './log.js';
+import { dbJson } from './db/text.js';
 
 interface CacheEntry<T> {
   value: T;
@@ -137,21 +138,13 @@ export class DbBackedCache<T> {
 
   private async storeDb(key: string, value: T, ttlMs: number): Promise<void> {
     const expiresAt = new Date(Date.now() + ttlMs);
-    // Serialize ourselves (rather than letting pg-node auto-stringify) so we
-    // can strip the one character Postgres's JSONB column won't accept: the
-    // null byte (U+0000). RFC 8259 allows it in JSON strings, but JSONB
-    // rejects the whole document if any string contains one. They're never
-    // meaningful in display text (always corruption — copy-paste artifacts
-    // in eBay titles, etc.), so dropping them is safe and preserves the rest
-    // of the payload. JSON.stringify emits the literal six-character escape
-    // sequence backslash-u-0-0-0-0, hence the doubled backslash in the regex.
-    const json = JSON.stringify(value).replace(/\\u0000/g, '');
+    // Serialized here rather than by pg, so null bytes are dropped (see dbJson).
     await this.#pool.query(
       `INSERT INTO cache_entries (cache_key, payload, expires_at)
        VALUES ($1, $2::jsonb, $3)
        ON CONFLICT (cache_key) DO UPDATE SET
          payload = $2::jsonb, expires_at = $3`,
-      [key, json, expiresAt],
+      [key, dbJson(value), expiresAt],
     );
   }
 

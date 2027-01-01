@@ -66,6 +66,18 @@ describe('composeSnapshot', () => {
     expect(snapshot.totals.bidUsd).toBe(100);
   });
 
+  it.each([undefined, Number.NaN, -1])('leaves a listing priced %s unsplit instead of throwing', (bad) => {
+    const snapshot = composeSnapshot(
+      [
+        listing({ itemId: 'v1|1', priceUsd: 100, bidCount: 1 }),
+        listing({ itemId: 'v1|2', priceUsd: bad as unknown as number, bidCount: 1 }),
+      ],
+      QUOTE,
+    );
+    expectUnpricedExcluded(snapshot.items[1]?.split, snapshot.totals.pricedCount);
+    expect(snapshot.items[1]?.priceUsd).toBeNull();
+  });
+
   it('excludes no-bid items from dollar totals (starting price does not count)', () => {
     // Two USD listings: one has bids, one is just sitting at its starting
     // price. Only the first should roll into bidUsd / split.

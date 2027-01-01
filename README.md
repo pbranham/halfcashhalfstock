@@ -141,7 +141,7 @@ automatically.
 | ------ | -------------------------- | ---------------------------------------------------------------------------- |
 | GET    | `/`                        | Static frontend (`public/index.html`)                                        |
 | GET    | `/healthz`                 | Liveness probe; always 200 once the server is listening                      |
-| GET    | `/api/snapshot`            | JSON snapshot. Query: `symbol` (1–20 chars, regex `^[A-Z][A-Z0-9.\-:]{0,19}$`); falls back to `STOCK_SYMBOL` if absent or invalid. Unknown symbols are validated through the TickerQueue (synchronous, up to ~4s). |
+| GET    | `/api/snapshot`            | JSON snapshot. Query: `symbol` (1–20 chars, regex `^[A-Z][A-Z0-9.\-:]{0,19}$`); falls back to `STOCK_SYMBOL` if absent or invalid. Unknown symbols are validated through the TickerQueue (synchronous, up to ~4s). Answers 400 `invalid_ticker` for a symbol with no price, 503 `fetch_failed` / `timeout` when the price provider can't be reached. |
 | GET    | `/api/health`              | Health JSON (`ok`/`degraded`/`error`; 503 on DB failure); see `docs/operations.md` |
 | GET    | `/api/item`                | Per-item audit data (bids, feedback, gallery). Query: `id`. Requires Postgres. |
 | GET    | `/api/ohlc-history`        | Retained daily OHLC for the performance chart. Query: `tickers`, `days`. |
@@ -252,7 +252,9 @@ to install to a phone home screen.
 | `npm test`          | Vitest unit and integration tests            |
 | `npm run lint`      | ESLint (flat config)                         |
 | `npm run typecheck` | `tsc --noEmit` over `src/`                   |
-| `npm run format`    | Prettier write                               |
+
+Before committing, `bash scripts/ci-local.sh` runs the same install, lint,
+typecheck, test and build steps as CI.
 
 ## Deploy
 

@@ -1,7 +1,8 @@
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { QUOTE, expectSellerValuation, silentLogger } from './helpers.js';
+import type { Pool } from 'pg';
+import { QUOTE, expectSellerValuation, getItemXml, silentLogger, sqlOf } from './helpers.js';
 import { createApp, listenOrExit } from '../src/server.js';
 import { createLogger } from '../src/log.js';
 import { loadConfig } from '../src/config.js';
@@ -29,6 +30,16 @@ let baseUrl: string;
 async function getJson<T>(path: string): Promise<{ status: number; body: T }> {
   const res = await fetch(`${baseUrl}${path}`);
   return { status: res.status, body: (await res.json()) as T };
+}
+
+// Answer every fetch that isn't to the running app with `answer`; returns its mock.
+function upstreamFetch(answer: () => Promise<Response>) {
+  const realFetch = globalThis.fetch;
+  const upstream = vi.fn(answer);
+  vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) =>
+    String(url).startsWith(baseUrl) ? realFetch(url, init) : upstream(),
+  );
+  return upstream;
 }
 
 type Deps = Parameters<typeof createApp>[0];
@@ -169,6 +180,62 @@ describe('createApp', () => {
     expect(body.ohlc).toEqual({});
   });
 
+  // eBay hands the seller full usernames; the public pages must not.
+  it.each(['/api/item?id=v1|999', '/api/history?itemId=v1|999'])('%s never shows a full username', async (path) => {
+    const at = new Date('2026-05-08T00:00:00Z');
+    const query = async (sql: string) => {
+      const row = /FROM feedback/.test(sql)
+        ? { feedback_id: 'f1', item_id: 'v1|999', commenting_user: 'realbuyer99', comment_time: at }
+        : /FROM bids/.test(sql)
+          ? { bidder: 'realbuyer99', bid_time: at, bid_amount_usd: '100', first_seen_at: at, removed_at: null }
+          : { item_id: 'v1|999', observed_at: at, first_seen_at: at, last_seen_at: at, current_price_usd: '100' };
+      return { rows: [row], rowCount: 1 };
+    };
+    await startApp({ db: { query } as never });
+    const { status, body } = await getJson<unknown>(path);
+    expect(status).toBe(200);
+    expect(JSON.stringify(body)).toContain('r***9');
+    expect(JSON.stringify(body)).not.toContain('realbuyer99');
+  });
+
+  it('fetches a logo once for everyone, and keeps serving it when logo.dev fails', async () => {
+    await startApp({ config: loadConfig({ LOGO_DEV_TOKEN: 'pk_test' }) });
+    // Slow enough that both requests below are waiting on it.
+    const upstream = upstreamFetch(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+      return new Response('png', { headers: { 'content-type': 'image/png' } });
+    });
+    const logo = async () => {
+      const res = await fetch(`${baseUrl}/api/ticker-logo?symbol=gme`);
+      return [res.status, res.headers.get('content-type'), await res.text()];
+    };
+    const png = [200, expect.stringMatching(/^image\/png/), 'png'];
+    expect(await Promise.all([logo(), logo()])).toEqual([png, png]);
+    expect(upstream).toHaveBeenCalledOnce();
+    const nextWeek = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    vi.spyOn(Date, 'now').mockReturnValue(nextWeek);
+    upstream.mockResolvedValue(new Response('down', { status: 500 }));
+    expect(await logo()).toEqual(png);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
+  it('values an ended auction at the close of its own seller\'s stock', async () => {
+    const closes: Record<string, string> = { EBAY: '40', GME: '20' };
+    const ended = { current_price_usd: '100', current_bid_count: 3, currency: 'USD', ended_at: new Date() };
+    const query = async (sql: string, params: unknown[] = []) => ({
+      rows: /FROM ohlc_data/.test(sql)
+        ? [{ close: closes[params[0] as string] }]
+        : /ended_at/.test(sql)
+          ? [{ ...ended, item_id: 'v1|1', seller_id: 'ryan_5050' }, { ...ended, item_id: 'v1|2', seller_id: 'boilerpaulie' }]
+          : [],
+      rowCount: 0,
+    });
+    await startApp({ db: { query, connect: async () => ({ query, release() {} }) } as never });
+    const { body } = await getJson<{ endedItems: { itemId: string; endTimeSplit: { shares: number } }[] }>('/api/snapshot?symbol=MIXED');
+    // Half of $100, at $40 and at $20.
+    expect(body.endedItems.map((e) => [e.itemId, e.endTimeSplit.shares])).toEqual([['v1|1', 1.25], ['v1|2', 2.5]]);
+  });
+
   it('snapshot tickerLogoUrl points at the local proxy when the token is set', async () => {
     await startApp({
       config: loadConfig({ LOGO_DEV_TOKEN: 'pk_test' }),
@@ -306,5 +373,133 @@ describe('page + static routes', () => {
   it('404s an unknown path', async () => {
     await startApp();
     expect((await fetch(`${baseUrl}/nope`)).status).toBe(404);
+  });
+});
+
+describe('admin endpoints', () => {
+  const TOKEN = 'admin-secret';
+  const ENDED_ROW = {
+    item_id: 'v1|111|0',
+    seller_id: 'ryan_5050',
+    title: 'Cohen Plush',
+    current_price_usd: '300.00',
+    current_bid_count: 15,
+    ended_at: new Date(),
+  };
+
+  // The app with an admin token, and a database that answers every read with
+  // one ended auction and every write with one row changed.
+  async function startAdminApp(env: Record<string, string> = { ADMIN_TOKEN: TOKEN }) {
+    const query = vi.fn().mockResolvedValue({ rows: [ENDED_ROW], rowCount: 1 });
+    const client = { query, release: vi.fn() };
+    await startApp({
+      config: loadConfig(env),
+      db: { query, connect: async () => client } as unknown as Pool,
+    });
+    return query;
+  }
+
+  const cleanup = (body: unknown, token = TOKEN) =>
+    fetch(`${baseUrl}/api/admin/cleanup`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+
+  const writes = (query: Parameters<typeof sqlOf>[0]) =>
+    sqlOf(query).filter((sql) => /^\s*(INSERT|UPDATE|DELETE)/i.test(sql));
+
+  it.each(['/api/admin/stats', '/api/admin/live', '/api/admin/live?token=wrong'])(
+    'refuses %s without the token',
+    async (path) => {
+      const query = await startAdminApp();
+      expect((await fetch(`${baseUrl}${path}`)).status).toBe(401);
+      expect(query).not.toHaveBeenCalled();
+    },
+  );
+
+  it('stays closed when no token is configured', async () => {
+    const query = await startAdminApp({});
+    expect((await cleanup({ action: 'restore_listings' }, '')).status).toBe(503);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('refuses a cleanup with the wrong token before reading its body', async () => {
+    const query = await startAdminApp();
+    expect((await cleanup({ action: 'restore_listings' }, 'wrong')).status).toBe(401);
+    expect((await cleanup('{not json', 'wrong')).status).toBe(401);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { action: 'nope' },
+    { action: 'delete_environment' },
+    { action: 'delete_environment', environment: "x' OR 1=1" },
+    { action: 'rename_environment', from: 'dev', to: '' },
+    { action: 'rename_environment', from: 'dev', to: ' dev ' },
+    { action: 'delete_before', environment: 'not a date' },
+    { action: 'force_mark_ended', itemId: '../1' },
+    { action: 'import_viewbids_html', itemId: 'v1|111|0', html: '  ' },
+  ])('rejects %j without touching the database', async (body) => {
+    const query = await startAdminApp();
+    expect((await cleanup(body)).status).toBe(400);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('deletes only the named environment from the stats tables', async () => {
+    const query = await startAdminApp();
+    const res = await cleanup({ action: 'delete_environment', environment: 'dev' });
+    expect(await res.json()).toMatchObject({
+      deleted: { request_stats: 1, session_stats: 1, seen_ips: 1 },
+    });
+    for (const [sql, params] of query.mock.calls) {
+      expect(sql).toMatch(/^DELETE FROM \w+ WHERE environment = \$1$/);
+      expect(params).toEqual(['dev']);
+    }
+  });
+
+  it('keeps the stored bids when a pasted page does not parse', async () => {
+    const query = await startAdminApp();
+    const res = await cleanup({
+      action: 'import_viewbids_html',
+      itemId: 'v1|111|0',
+      html: '<html>Pardon our interruption</html>',
+    });
+    expect(await res.json()).toMatchObject({ status: 'parse-failed' });
+    expect(writes(query)).toEqual([]);
+  });
+
+  describe('reconcile_selling_status', () => {
+    const env = { ADMIN_TOKEN: TOKEN, EBAY_USER_TOKEN: 'user-token' };
+
+    // Runs the action while eBay answers GetItem with `xml`.
+    async function reconcile(xml: string, body: Record<string, unknown>) {
+      const query = await startAdminApp(env);
+      upstreamFetch(async () => new Response(xml));
+      const res = await cleanup({ action: 'reconcile_selling_status', ...body });
+      return { query, body: (await res.json()) as { mode: string; results: unknown[] } };
+    }
+
+    it('reports a different final price but writes nothing by default', async () => {
+      const { query, body } = await reconcile(getItemXml(355, 17), {});
+      expect(body).toMatchObject({
+        mode: 'dry-run',
+        updated: 0,
+        results: [{ dbPrice: 300, apiPrice: 355, willUpdate: true, updated: false }],
+      });
+      expect(writes(query)).toEqual([]);
+    });
+
+    it('writes the final price and bid count with apply', async () => {
+      const { query, body } = await reconcile(getItemXml(355, 17), { apply: true });
+      expect(body).toMatchObject({ mode: 'applied', updated: 1 });
+      expect(query.mock.calls.at(-1)?.[1]).toEqual(['v1|111|0', 355, 17]);
+    });
+
+    it('never writes the price of an auction eBay says is still live', async () => {
+      const { query, body } = await reconcile(getItemXml(355, 17, 'Active'), { apply: true });
+      expect(body).toMatchObject({ updated: 0, results: [{ eligible: false }] });
+      expect(writes(query)).toEqual([]);
+    });
   });
 });

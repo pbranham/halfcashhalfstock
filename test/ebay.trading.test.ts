@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { respondWith, sentRequest } from './helpers.js';
+import { getItemXml, respondWith, sentRequest } from './helpers.js';
 import { getFeedbackPage, getItemBidHistory, getItemSellingStatus } from '../src/ebay/trading.js';
 
 const GET_ALL_BIDDERS_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -40,18 +40,33 @@ describe('getItemBidHistory', () => {
   });
 });
 
-const GET_ITEM_XML = `<?xml version="1.0" encoding="UTF-8"?>
-<GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents">
-  <Ack>Success</Ack>
-  <Item>
-    <ItemID>12345</ItemID>
-    <SellingStatus>
-      <CurrentPrice currencyID="USD">355.00</CurrentPrice>
-      <BidCount>17</BidCount>
-      <ListingStatus>Completed</ListingStatus>
-    </SellingStatus>
-  </Item>
-</GetItemResponse>`;
+// As eBay answers: no top-level HighestBid, one offer per bidder.
+const OFFERS_ONLY_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<GetAllBiddersResponse>
+  <BidArray>
+    <Offer>
+      <TimeBid>2026-05-07T12:05:00.000Z</TimeBid>
+      <MaxBid currencyID="USD">20.00</MaxBid>
+      <User><UserID>later</UserID></User>
+    </Offer>
+    <Offer>
+      <TimeBid>2026-05-07T12:00:00.000Z</TimeBid>
+      <MaxBid currencyID="USD">42.50</MaxBid>
+      <User><UserID>leader</UserID></User>
+    </Offer>
+  </BidArray>
+</GetAllBiddersResponse>`;
+
+describe('getItemBidHistory price', () => {
+  it("takes the current price from the highest offer's MaxBid", async () => {
+    respondWith(OFFERS_ONLY_XML);
+
+    const result = await getItemBidHistory('1', 'dev-id', 'user-token');
+
+    expect(result.currentPrice).toBe(42.5);
+    expect(result.bids.map((b) => b.bidder)).toEqual(['leader', 'later']);
+  });
+});
 
 const GET_ITEM_FAILURE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents">
@@ -64,7 +79,7 @@ const GET_ITEM_FAILURE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 
 describe('getItemSellingStatus', () => {
   it('parses final price, bid count, currency and status from GetItem', async () => {
-    const fetchSpy = respondWith(GET_ITEM_XML);
+    const fetchSpy = respondWith(getItemXml(355, 17));
 
     const ss = await getItemSellingStatus('v1|12345|0', 'user-token');
 

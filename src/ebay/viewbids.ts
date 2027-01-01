@@ -16,7 +16,9 @@ export interface RetractedBid extends BidRecord {
 export interface ViewbidsParseResult {
   bids: BidRecord[];
   retractedBids: RetractedBid[];
-  finalPriceUsd: number;
+  // The highest active bid; with none, the starting bid, or null when the
+  // page doesn't show it.
+  finalPriceUsd: number | null;
   bidCount: number;
   // True when the page explicitly states "Bids: 0" / "Bidders: 0" / "Your
   // item has no bids" — i.e. the auction currently has zero active bids
@@ -325,7 +327,7 @@ export function parseViewbids(html: string): ViewbidsParseResult {
     ? highestBidAmount(bids)
     : startingMatch
       ? Number(startingMatch[1]!.replace(/,/g, ''))
-      : 0;
+      : null;
 
   const retractedBids = retractionText ? parseRetractedSection(retractionText) : [];
   return { bids, retractedBids, finalPriceUsd, bidCount: bids.length, knownZeroBids };
