@@ -151,9 +151,15 @@ describe('insertBids', () => {
 });
 
 describe('reconcileItemBids', () => {
-  function makeTxPool() {
+  const STORED_PRICE = '250.00';
+
+  // A database holding the listing at STORED_PRICE (unless it has none).
+  function makeTxPool({ stored = true } = {}) {
     const client = {
-      query: vi.fn().mockImplementation((sql: string) => {
+      query: vi.fn().mockImplementation((sql: string, params?: unknown[]) => {
+        if (/^UPDATE listings/.test(sql) && stored) {
+          return Promise.resolve({ rows: [{ current_price_usd: params?.[1] ?? STORED_PRICE }], rowCount: 1 });
+        }
         if (/^DELETE/.test(sql)) return Promise.resolve({ rows: [], rowCount: 8 });
         if (/^INSERT/.test(sql)) return Promise.resolve({ rows: [], rowCount: 12 });
         return Promise.resolve({ rows: [], rowCount: 0 });
@@ -243,6 +249,22 @@ describe('reconcileItemBids', () => {
     expect(sqls.some((s) => /^INSERT INTO bids/.test(s))).toBe(false);
     expect(sqls.some((s) => /UPDATE listings/.test(s))).toBe(true);
     expect(sqls[sqls.length - 1]).toBe('COMMIT');
+  });
+
+  it('keeps the stored price when a zero-bid page has no starting bid', async () => {
+    const { pool } = makeTxPool();
+    const result = await reconcileItemBids(pool as unknown as Pool, 'v1|336|0', [], [], {
+      knownZeroBids: true,
+      zeroBidsPriceUsd: null,
+    });
+    expect(result.finalPriceUsd).toBe(Number(STORED_PRICE));
+  });
+
+  it('stores nothing for an item that has no listing', async () => {
+    const { pool, client } = makeTxPool({ stored: false });
+    await expect(reconcileItemBids(pool as unknown as Pool, 'v1|404|0', BIDS)).rejects.toThrow(/no stored listing/);
+    expect(sqlOf(client.query).at(-1)).toBe('ROLLBACK');
+    expect(client.release).toHaveBeenCalledOnce();
   });
 
   it('rolls back when a query fails mid-transaction', async () => {

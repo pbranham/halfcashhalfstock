@@ -222,6 +222,10 @@ describe('parseViewbids', () => {
     expect(r.finalPriceUsd).toBe(109.42);
   });
 
+  it('has no price, rather than $0, when a zero-bid page shows no starting bid', () => {
+    expect(parseViewbids('<h1>Your item has no bids.</h1><p>Bids: 0 Bidders: 0</p>').finalPriceUsd).toBeNull();
+  });
+
   it('still throws when bids are missing and there is no zero-bid marker', () => {
     expect(() => parseViewbids('<html><body><p>Some unrelated page.</p></body></html>')).toThrow(
       /no bids found/,

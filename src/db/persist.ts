@@ -160,9 +160,9 @@ export interface ReconcileOptions {
   // an empty bids array is treated as a failed parse and refused.
   knownZeroBids?: boolean;
   // When reconciling down to zero active bids, set listings.current_price_usd
-  // to this value (typically the starting bid). If omitted, the column is
-  // left at whatever's already there.
-  zeroBidsPriceUsd?: number;
+  // to this value (typically the starting bid). If omitted or null, the column
+  // is left at whatever's already there.
+  zeroBidsPriceUsd?: number | null;
 }
 
 export async function reconcileItemBids(
@@ -185,9 +185,9 @@ export async function reconcileItemBids(
     throw new Error('reconcileItemBids: refusing to replace bids with zero valid rows');
   }
   const validRetracted = retracted.filter((b) => b.removedAt && isStorableBid(b));
-  const finalPriceUsd = valid.length > 0
+  const newPriceUsd = valid.length > 0
     ? highestBidAmount(valid)
-    : (options.zeroBidsPriceUsd ?? 0);
+    : (options.zeroBidsPriceUsd ?? null);
   const bidCount = valid.length;
 
   const client = await pool.connect();
@@ -208,18 +208,22 @@ export async function reconcileItemBids(
     // this item" — the item page's data-source label keys off it. (This
     // statement previously stamped the vestigial last_backfilled_at column
     // from the removed GetAllBidders backfill system.)
-    await client.query(
+    const updated = await client.query<{ current_price_usd: string }>(
       `UPDATE listings
-       SET current_price_usd = $2, current_bid_count = $3, bids_imported_at = NOW()
-       WHERE item_id = $1`,
-      [itemId, finalPriceUsd, bidCount],
+       SET current_price_usd = COALESCE($2, current_price_usd), current_bid_count = $3, bids_imported_at = NOW()
+       WHERE item_id = $1
+       RETURNING current_price_usd`,
+      [itemId, newPriceUsd, bidCount],
     );
+    const listing = updated.rows[0];
+    // Bids for an item no page can show would otherwise be stored for good.
+    if (!listing) throw new Error(`reconcileItemBids: no stored listing ${itemId}`);
     await client.query('COMMIT');
     return {
       deleted: del.rowCount ?? 0,
       inserted,
       retractedInserted,
-      finalPriceUsd,
+      finalPriceUsd: Number(listing.current_price_usd),
       bidCount,
     };
   } catch (err) {

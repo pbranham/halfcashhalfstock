@@ -32,6 +32,16 @@ async function getJson<T>(path: string): Promise<{ status: number; body: T }> {
   return { status: res.status, body: (await res.json()) as T };
 }
 
+// Answer every fetch that isn't to the running app with `answer`; returns its mock.
+function upstreamFetch(answer: () => Promise<Response>) {
+  const realFetch = globalThis.fetch;
+  const upstream = vi.fn(answer);
+  vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) =>
+    String(url).startsWith(baseUrl) ? realFetch(url, init) : upstream(),
+  );
+  return upstream;
+}
+
 type Deps = Parameters<typeof createApp>[0];
 
 interface HealthBody {
@@ -168,6 +178,58 @@ describe('createApp', () => {
     const { status, body } = await getJson<{ ohlc: Record<string, unknown> }>('/api/ohlc-history?tickers=EBAY');
     expect(status).toBe(200);
     expect(body.ohlc).toEqual({});
+  });
+
+  // eBay hands the seller full usernames; the public pages must not.
+  it.each(['/api/item?id=v1|999', '/api/history?itemId=v1|999'])('%s never shows a full username', async (path) => {
+    const at = new Date('2026-05-08T00:00:00Z');
+    const query = async (sql: string) => {
+      const row = /FROM feedback/.test(sql)
+        ? { feedback_id: 'f1', item_id: 'v1|999', commenting_user: 'realbuyer99', comment_time: at }
+        : /FROM bids/.test(sql)
+          ? { bidder: 'realbuyer99', bid_time: at, bid_amount_usd: '100', first_seen_at: at, removed_at: null }
+          : { item_id: 'v1|999', observed_at: at, first_seen_at: at, last_seen_at: at, current_price_usd: '100' };
+      return { rows: [row], rowCount: 1 };
+    };
+    await startApp({ db: { query } as never });
+    const { status, body } = await getJson<unknown>(path);
+    expect(status).toBe(200);
+    expect(JSON.stringify(body)).toContain('r***9');
+    expect(JSON.stringify(body)).not.toContain('realbuyer99');
+  });
+
+  it('fetches a logo once for everyone, and keeps serving it when logo.dev fails', async () => {
+    await startApp({ config: loadConfig({ LOGO_DEV_TOKEN: 'pk_test' }) });
+    const upstream = upstreamFetch(async () => new Response('png', { headers: { 'content-type': 'image/png' } }));
+    const logo = async () => {
+      const res = await fetch(`${baseUrl}/api/ticker-logo?symbol=gme`);
+      return [res.status, res.headers.get('content-type'), await res.text()];
+    };
+    const png = [200, expect.stringMatching(/^image\/png/), 'png'];
+    expect(await Promise.all([logo(), logo()])).toEqual([png, png]);
+    expect(upstream).toHaveBeenCalledOnce();
+    const nextWeek = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    vi.spyOn(Date, 'now').mockReturnValue(nextWeek);
+    upstream.mockResolvedValue(new Response('down', { status: 500 }));
+    expect(await logo()).toEqual(png);
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
+  it('values an ended auction at the close of its own seller\'s stock', async () => {
+    const closes: Record<string, string> = { EBAY: '40', GME: '20' };
+    const ended = { current_price_usd: '100', current_bid_count: 3, currency: 'USD', ended_at: new Date() };
+    const query = async (sql: string, params: unknown[] = []) => ({
+      rows: /FROM ohlc_data/.test(sql)
+        ? [{ close: closes[params[0] as string] }]
+        : /ended_at/.test(sql)
+          ? [{ ...ended, item_id: 'v1|1', seller_id: 'ryan_5050' }, { ...ended, item_id: 'v1|2', seller_id: 'boilerpaulie' }]
+          : [],
+      rowCount: 0,
+    });
+    await startApp({ db: { query, connect: async () => ({ query, release() {} }) } as never });
+    const { body } = await getJson<{ endedItems: { itemId: string; endTimeSplit: { shares: number } }[] }>('/api/snapshot?symbol=MIXED');
+    // Half of $100, at $40 and at $20.
+    expect(body.endedItems.map((e) => [e.itemId, e.endTimeSplit.shares])).toEqual([['v1|1', 1.25], ['v1|2', 2.5]]);
   });
 
   it('snapshot tickerLogoUrl points at the local proxy when the token is set', async () => {
@@ -409,10 +471,7 @@ describe('admin endpoints', () => {
     // Runs the action while eBay answers GetItem with `xml`.
     async function reconcile(xml: string, body: Record<string, unknown>) {
       const query = await startAdminApp(env);
-      const realFetch = globalThis.fetch;
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) =>
-        String(url).startsWith(baseUrl) ? realFetch(url, init) : new Response(xml),
-      );
+      upstreamFetch(async () => new Response(xml));
       const res = await cleanup({ action: 'reconcile_selling_status', ...body });
       return { query, body: (await res.json()) as { mode: string; results: unknown[] } };
     }
