@@ -888,14 +888,15 @@ export function createApp(deps: Deps): express.Express {
   });
 
   // Global JSON parser stays tight at 10kb, but skips the cleanup route: its
-  // import_viewbids_html action accepts a pasted eBay page (100KB+).
+  // import_viewbids_html action accepts a pasted eBay page (100KB+), read
+  // only after the admin token checks out.
   const globalJson = express.json({ limit: '10kb' });
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.path === '/api/admin/cleanup') return next();
     return globalJson(req, res, next);
   });
 
-  app.post('/api/admin/cleanup', express.json({ limit: '4mb' }), apiLimiter, requireAdminToken, async (req: Request, res: Response, next: NextFunction) => {
+  app.post('/api/admin/cleanup', apiLimiter, requireAdminToken, express.json({ limit: '4mb' }), async (req: Request, res: Response, next: NextFunction) => {
     if (!hasDb(deps, res, 'cleanup_unavailable')) return;
     try {
       const body = req.body as {

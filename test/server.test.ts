@@ -1,7 +1,8 @@
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { QUOTE, expectSellerValuation, silentLogger } from './helpers.js';
+import type { Pool } from 'pg';
+import { QUOTE, expectSellerValuation, getItemXml, silentLogger, sqlOf } from './helpers.js';
 import { createApp, listenOrExit } from '../src/server.js';
 import { createLogger } from '../src/log.js';
 import { loadConfig } from '../src/config.js';
@@ -306,5 +307,135 @@ describe('page + static routes', () => {
   it('404s an unknown path', async () => {
     await startApp();
     expect((await fetch(`${baseUrl}/nope`)).status).toBe(404);
+  });
+});
+
+describe('admin endpoints', () => {
+  const TOKEN = 'admin-secret';
+  const ENDED_ROW = {
+    item_id: 'v1|111|0',
+    seller_id: 'ryan_5050',
+    title: 'Cohen Plush',
+    current_price_usd: '300.00',
+    current_bid_count: 15,
+    ended_at: new Date(),
+  };
+
+  // The app with an admin token, and a database that answers every read with
+  // one ended auction and every write with one row changed.
+  async function startAdminApp(env: Record<string, string> = { ADMIN_TOKEN: TOKEN }) {
+    const query = vi.fn().mockResolvedValue({ rows: [ENDED_ROW], rowCount: 1 });
+    const client = { query, release: vi.fn() };
+    await startApp({
+      config: loadConfig(env),
+      db: { query, connect: async () => client } as unknown as Pool,
+    });
+    return query;
+  }
+
+  const cleanup = (body: unknown, token = TOKEN) =>
+    fetch(`${baseUrl}/api/admin/cleanup`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+
+  const writes = (query: Parameters<typeof sqlOf>[0]) =>
+    sqlOf(query).filter((sql) => /^\s*(INSERT|UPDATE|DELETE)/i.test(sql));
+
+  it.each(['/api/admin/stats', '/api/admin/live', '/api/admin/live?token=wrong'])(
+    'refuses %s without the token',
+    async (path) => {
+      const query = await startAdminApp();
+      expect((await fetch(`${baseUrl}${path}`)).status).toBe(401);
+      expect(query).not.toHaveBeenCalled();
+    },
+  );
+
+  it('stays closed when no token is configured', async () => {
+    const query = await startAdminApp({});
+    expect((await cleanup({ action: 'restore_listings' }, '')).status).toBe(503);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('refuses a cleanup with the wrong token before reading its body', async () => {
+    const query = await startAdminApp();
+    expect((await cleanup({ action: 'restore_listings' }, 'wrong')).status).toBe(401);
+    expect((await cleanup('{not json', 'wrong')).status).toBe(401);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { action: 'nope' },
+    { action: 'delete_environment' },
+    { action: 'delete_environment', environment: "x' OR 1=1" },
+    { action: 'rename_environment', from: 'dev', to: '' },
+    { action: 'delete_before', environment: 'not a date' },
+    { action: 'force_mark_ended', itemId: '../1' },
+    { action: 'import_viewbids_html', itemId: 'v1|111|0', html: '  ' },
+  ])('rejects %j without touching the database', async (body) => {
+    const query = await startAdminApp();
+    expect((await cleanup(body)).status).toBe(400);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('deletes only the named environment from the stats tables', async () => {
+    const query = await startAdminApp();
+    const res = await cleanup({ action: 'delete_environment', environment: 'dev' });
+    expect(await res.json()).toMatchObject({
+      deleted: { request_stats: 1, session_stats: 1, seen_ips: 1 },
+    });
+    for (const [sql, params] of query.mock.calls) {
+      expect(sql).toMatch(/^DELETE FROM \w+ WHERE environment = \$1$/);
+      expect(params).toEqual(['dev']);
+    }
+  });
+
+  it('keeps the stored bids when a pasted page does not parse', async () => {
+    const query = await startAdminApp();
+    const res = await cleanup({
+      action: 'import_viewbids_html',
+      itemId: 'v1|111|0',
+      html: '<html>Pardon our interruption</html>',
+    });
+    expect(await res.json()).toMatchObject({ status: 'parse-failed' });
+    expect(writes(query)).toEqual([]);
+  });
+
+  describe('reconcile_selling_status', () => {
+    const env = { ADMIN_TOKEN: TOKEN, EBAY_USER_TOKEN: 'user-token' };
+
+    // Runs the action while eBay answers GetItem with `xml`.
+    async function reconcile(xml: string, body: Record<string, unknown>) {
+      const query = await startAdminApp(env);
+      const realFetch = globalThis.fetch;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) =>
+        String(url).startsWith(baseUrl) ? realFetch(url, init) : new Response(xml),
+      );
+      const res = await cleanup({ action: 'reconcile_selling_status', ...body });
+      return { query, body: (await res.json()) as { mode: string; results: unknown[] } };
+    }
+
+    it('reports a different final price but writes nothing by default', async () => {
+      const { query, body } = await reconcile(getItemXml(355, 17), {});
+      expect(body).toMatchObject({
+        mode: 'dry-run',
+        updated: 0,
+        results: [{ dbPrice: 300, apiPrice: 355, willUpdate: true, updated: false }],
+      });
+      expect(writes(query)).toEqual([]);
+    });
+
+    it('writes the final price and bid count with apply', async () => {
+      const { query, body } = await reconcile(getItemXml(355, 17), { apply: true });
+      expect(body).toMatchObject({ mode: 'applied', updated: 1 });
+      expect(query.mock.calls.at(-1)?.[1]).toEqual(['v1|111|0', 355, 17]);
+    });
+
+    it('never writes the price of an auction eBay says is still live', async () => {
+      const { query, body } = await reconcile(getItemXml(355, 17, 'Active'), { apply: true });
+      expect(body).toMatchObject({ updated: 0, results: [{ eligible: false }] });
+      expect(writes(query)).toEqual([]);
+    });
   });
 });

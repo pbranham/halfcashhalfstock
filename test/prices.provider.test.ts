@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { ChainedPriceProvider } from '../src/prices/provider.js';
+import { FinnhubProvider } from '../src/prices/finnhub.js';
+import { YahooProvider } from '../src/prices/yahoo.js';
 import { PriceProviderError, type PriceProvider, type PriceQuote } from '../src/prices/types.js';
-import { QUOTE as BASE_QUOTE } from './helpers.js';
+import { jsonResponse, QUOTE as BASE_QUOTE } from './helpers.js';
 
 const QUOTE: PriceQuote = { ...BASE_QUOTE, price: 57.92 };
 
@@ -56,4 +58,54 @@ describe('ChainedPriceProvider', () => {
     ]);
     expect(chained.name).toBe('chained(finnhub,yahoo)');
   });
+});
+
+describe('FinnhubProvider', () => {
+  const quote = (answer: Response) => {
+    const fetchImpl = vi.fn().mockResolvedValue(answer);
+    return new FinnhubProvider({ apiKey: 'secret-key', fetchImpl }).getQuote('EBAY');
+  };
+
+  it("reads the current price and the quote's own time", async () => {
+    const asOf = BASE_QUOTE.asOf;
+    expect(await quote(jsonResponse({ c: 57.92, t: Date.parse(asOf) / 1000 }))).toEqual({
+      ...QUOTE,
+      asOf,
+    });
+  });
+
+  // Finnhub answers an unknown symbol with zeroes, not an error.
+  it.each([{ c: 0, t: 0 }, {}, { c: '57.92' }])('rejects %j instead of pricing at it', async (body) => {
+    await expect(quote(jsonResponse(body))).rejects.toThrow(/invalid quote payload for EBAY/);
+  });
+
+  it('reports a refused call without the API key', async () => {
+    const error = await quote(new Response('limit', { status: 429 })).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PriceProviderError);
+    expect(String(error)).toContain('http 429');
+    expect(String(error)).not.toContain('secret-key');
+  });
+});
+
+describe('YahooProvider', () => {
+  const candles = (body: unknown) => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(body));
+    return new YahooProvider({ fetchImpl }).getHistoricalCandles('EBAY', '1d', '90d');
+  };
+
+  it('pairs each time with its prices and drops candles with no close', async () => {
+    const quote = { open: [1, 2, 3], high: [4, 5, 6], low: [0.5, 1.5, 2.5], close: [1.5, null, 3.5] };
+    const result = [{ timestamp: [1_000, 2_000, 3_000], indicators: { quote: [quote] } }];
+    expect(await candles({ chart: { result } })).toEqual([
+      { periodStart: new Date(1_000_000), open: 1, high: 4, low: 0.5, close: 1.5 },
+      { periodStart: new Date(3_000_000), open: 3, high: 6, low: 2.5, close: 3.5 },
+    ]);
+  });
+
+  it.each([{}, { chart: { result: [] } }, { chart: { result: [{ timestamp: [1] }] } }, { chart: { result: [{ indicators: { quote: [{}] } }] } }])(
+    'rejects the malformed answer %j',
+    async (body) => {
+      await expect(candles(body)).rejects.toThrow(/invalid chart payload for EBAY/);
+    },
+  );
 });

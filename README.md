@@ -252,7 +252,9 @@ to install to a phone home screen.
 | `npm test`          | Vitest unit and integration tests            |
 | `npm run lint`      | ESLint (flat config)                         |
 | `npm run typecheck` | `tsc --noEmit` over `src/`                   |
-| `npm run format`    | Prettier write                               |
+
+Before committing, `bash scripts/ci-local.sh` runs the same install, lint,
+typecheck, test and build steps as CI.
 
 ## Deploy
 

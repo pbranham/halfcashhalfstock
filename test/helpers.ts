@@ -90,3 +90,18 @@ export function sentRequest(spy: ReturnType<typeof respondWith>): { body: string
 export function sqlOf(query: { mock: { calls: unknown[][] } }): string[] {
   return query.mock.calls.map(([sql]) => sql as string);
 }
+
+// Trading GetItem's answer for an auction at `price` USD with `bidCount` bids.
+export function getItemXml(price: number, bidCount: number, status = 'Completed'): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents">
+  <Ack>Success</Ack>
+  <Item>
+    <SellingStatus>
+      <CurrentPrice currencyID="USD">${price}</CurrentPrice>
+      <BidCount>${bidCount}</BidCount>
+      <ListingStatus>${status}</ListingStatus>
+    </SellingStatus>
+  </Item>
+</GetItemResponse>`;
+}

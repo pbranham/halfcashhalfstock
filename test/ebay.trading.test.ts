@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { respondWith, sentRequest } from './helpers.js';
+import { getItemXml, respondWith, sentRequest } from './helpers.js';
 import { getFeedbackPage, getItemBidHistory, getItemSellingStatus } from '../src/ebay/trading.js';
 
 const GET_ALL_BIDDERS_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -68,19 +68,6 @@ describe('getItemBidHistory price', () => {
   });
 });
 
-const GET_ITEM_XML = `<?xml version="1.0" encoding="UTF-8"?>
-<GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents">
-  <Ack>Success</Ack>
-  <Item>
-    <ItemID>12345</ItemID>
-    <SellingStatus>
-      <CurrentPrice currencyID="USD">355.00</CurrentPrice>
-      <BidCount>17</BidCount>
-      <ListingStatus>Completed</ListingStatus>
-    </SellingStatus>
-  </Item>
-</GetItemResponse>`;
-
 const GET_ITEM_FAILURE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents">
   <Ack>Failure</Ack>
@@ -92,7 +79,7 @@ const GET_ITEM_FAILURE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 
 describe('getItemSellingStatus', () => {
   it('parses final price, bid count, currency and status from GetItem', async () => {
-    const fetchSpy = respondWith(GET_ITEM_XML);
+    const fetchSpy = respondWith(getItemXml(355, 17));
 
     const ss = await getItemSellingStatus('v1|12345|0', 'user-token');
 
