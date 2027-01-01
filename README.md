@@ -104,8 +104,8 @@ When `DATABASE_URL` is set, the server enables:
   forward 1-minute candles for any ticker the dashboard touches
 
 Migrations run at startup (see [Data persistence](#data-persistence)).
-On Render, attach a free Postgres add-on and `DATABASE_URL` is provided
-automatically.
+Any managed Postgres works: set `DATABASE_URL` to its connection string (add
+`?sslmode=require` when the provider needs TLS).
 
 ## Configuration
 
@@ -267,26 +267,21 @@ docker build -t halfcashhalfstock .
 docker run --rm -p 3000:3000 --env-file .env halfcashhalfstock
 ```
 
-### Render
+### Hosted (always-on container + Postgres)
 
-```bash
-# Push the repo to GitHub, then on Render:
-# New + → Blueprint → point at render.yaml → set the sync:false vars
-```
-
-`render.yaml` declares a free-tier web service. Set `EBAY_APP_ID`,
-`EBAY_CERT_ID`, and `FINNHUB_API_KEY` in the Render dashboard. To enable
-persistence, attach a Postgres add-on and Render will set `DATABASE_URL`
-automatically. Set `ENABLE_DEBUG_ENDPOINTS=true` on staging only if you want
-to verify backfill via `/api/debug/ohlc-stats`.
-
-`render.yaml` pins the legacy `EBAY_SELLER_ID` to one seller; set
-`EBAY_SELLER_IDS` in the dashboard to track all of them.
+The server runs its background loops (30s listing poll, hourly feedback sweep,
+ticker queue, request-stats flush) inside the process, so it needs a host that
+keeps one container running: not a sleeping/scale-to-zero tier and not a
+request-driven function host. Build from the `Dockerfile`, expose port `3000`,
+point the health check at `/healthz`, and give it a Postgres via `DATABASE_URL`.
+Set the env vars from [Configuration](#configuration); mark exactly one
+instance `APP_ENVIRONMENT=prod` (see that row). Moving to a different host or
+database: [`docs/operations.md`](docs/operations.md#moving-to-a-new-host-or-database).
 
 ### Anywhere else
 
-The Dockerfile is portable: Fly.io, Railway, AWS App Runner, Cloud Run, your
-own VPS — all the same `docker run` invocation.
+The Dockerfile is portable to any container host or your own VPS — all the same
+`docker run` invocation.
 
 ## Architecture
 
