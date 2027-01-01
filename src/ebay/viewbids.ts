@@ -1,12 +1,10 @@
 import { byBidTime, highestBidAmount, type BidRecord } from './trading.js';
-import { errorMessage } from '../log.js';
 
-// One-time reconciliation of ENDED auction bid history from eBay's public
-// bid-history page (https://www.ebay.com/bfl/viewbids/<id>). eBay's APIs do not
-// expose full bid history to non-sellers, but this page lists every bid
-// (amount, anonymized bidder, exact timestamp) and stays public ~90 days after
-// an auction ends. Because the monitored auctions have all ended, the data is
-// permanently static — this is a repair, not an ongoing data source.
+// Parser for eBay's public bid-history page
+// (https://www.ebay.com/bfl/viewbids/<id>), pasted in through the admin import.
+// eBay's APIs do not expose full bid history to non-sellers, but this page lists
+// every bid (amount, anonymized bidder, exact timestamp) and stays public ~90
+// days after an auction ends.
 
 export interface RetractedBid extends BidRecord {
   // ISO timestamp of when the bid was retracted (per eBay's "Bid retraction
@@ -28,11 +26,6 @@ export interface ViewbidsParseResult {
   knownZeroBids?: boolean;
 }
 
-export type ViewbidsFetchOutcome =
-  | { status: 'ok'; html: string }
-  | { status: 'blocked'; httpStatus: number }
-  | { status: 'error'; message: string };
-
 export class ViewbidsParseError extends Error {
   readonly diagnostics: string;
   constructor(message: string, diagnostics: string) {
@@ -40,10 +33,6 @@ export class ViewbidsParseError extends Error {
     this.name = 'ViewbidsParseError';
     this.diagnostics = diagnostics;
   }
-}
-
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 // Named US timezone abbreviations → fixed UTC offsets. eBay US auction pages
@@ -373,54 +362,4 @@ export function parseRetractedSection(retractionText: string): RetractedBid[] {
     out.push({ bidder: row.bidder, bidTime, bidAmount: row.amount, removedAt });
   }
   return out;
-}
-
-const BROWSER_HEADERS: Record<string, string> = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
-    '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  Accept:
-    'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,' +
-    'image/webp,*/*;q=0.8',
-  'Accept-Language': 'en-US,en;q=0.9',
-  'sec-ch-ua': '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
-  'sec-ch-ua-mobile': '?0',
-  'sec-ch-ua-platform': '"Windows"',
-  'Sec-Fetch-Dest': 'document',
-  'Sec-Fetch-Mode': 'navigate',
-  'Sec-Fetch-Site': 'none',
-  'Sec-Fetch-User': '?1',
-  'Upgrade-Insecure-Requests': '1',
-};
-
-function looksBlocked(html: string): boolean {
-  return /Pardon Our Interruption|splashui\/challenge|captcha|unusual traffic/i.test(html);
-}
-
-// numericId must be the bare numeric eBay item id (use normalizeTradingItemId).
-export async function fetchViewbidsHtml(numericId: string): Promise<ViewbidsFetchOutcome> {
-  const url =
-    `https://www.ebay.com/bfl/viewbids/${encodeURIComponent(numericId)}` +
-    `?item=${encodeURIComponent(numericId)}&rt=nc`;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15_000);
-  try {
-    const res = await fetch(url, { headers: BROWSER_HEADERS, signal: controller.signal });
-    if (res.status === 403 || res.status === 429) {
-      return { status: 'blocked', httpStatus: res.status };
-    }
-    if (!res.ok) {
-      return { status: 'error', message: `HTTP ${res.status} ${res.statusText}` };
-    }
-    const html = await res.text();
-    if (looksBlocked(html)) {
-      return { status: 'blocked', httpStatus: res.status };
-    }
-    return { status: 'ok', html };
-  } catch (err) {
-    const message = errorMessage(err);
-    return { status: 'error', message };
-  } finally {
-    clearTimeout(timeout);
-  }
 }

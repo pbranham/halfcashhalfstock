@@ -7,7 +7,6 @@ import {
   endedEbayUrl,
   formatUsd,
   formatAxisTicks,
-  formatUsdOrDash,
   hiResImg,
   HOUR_MS,
   intNode,
@@ -1620,7 +1619,6 @@ function renderItems(snapshot, items, bidDiff) {
   }
 
   const sorted = sortItems(items, currentSort);
-  const symbol = snapshot?.stock?.symbol ?? activeSymbol;
   const newCards = [];
 
   for (const item of sorted) {

@@ -8,7 +8,6 @@ import {
   escapeHtml,
   formatAxisTicks,
   formatUsdOrDash,
-  hiResImg,
   HOUR_MS,
   intFitHtmlOrDash,
   MINUTE_MS,
@@ -657,7 +656,6 @@ function renderChart(snapshots, listing, bids) {
     points,
     maxDots,
     retractionMarkers,
-    listing,
     chartMode,
     // Bid PLACEMENT timestamps (no retractions) for the volume-bar
     // histogram. Stored as a precomputed array so drawChart can re-bucket
@@ -683,7 +681,7 @@ function defaultChartHelp(points) {
 
 function drawChart() {
   if (!chartState) return;
-  const { points, maxDots = [], retractionMarkers = [], placements: rawPlacements = [], listing, chartMode = 'maxbids' } = chartState;
+  const { points, maxDots = [], retractionMarkers = [], placements: rawPlacements = [], chartMode = 'maxbids' } = chartState;
   const W = chartWrap.clientWidth || 900;
   const H = 296;
   // The right margin shrank from 56 to 14 when the bid-count axis was cut

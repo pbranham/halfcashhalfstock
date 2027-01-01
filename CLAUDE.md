@@ -71,8 +71,8 @@ half stock" equivalent at the live market price. Vanilla static frontend in
 - Do NOT re-add server-side fetching of `bfl/viewbids/*` (eBay challenges the
   datacenter IP) unless the IP/header situation is verified changed. The paste
   import is the path.
-- Ended `/itm/` links need `nordt=true` (`endedEbayUrl()` in `app.js` and
-  `item.js`); `orig_cvip=true` does not work.
+- Ended `/itm/` links need `nordt=true` (`endedEbayUrl()` in
+  `public/shared.js`); `orig_cvip=true` does not work.
 - Final price/bid count come from Trading `GetItem` (`reconcileFinalsForItems`),
   not the viewbids timeline. `updateEndedListingFinals` only touches rows already
   ended — it must never touch a live auction.
@@ -101,9 +101,11 @@ half stock" equivalent at the live market price. Vanilla static frontend in
   go in the `@media (pointer: coarse)` list (>=40px hit areas).
 - Sort modes live in three places (buttons, `<select>` options, `SORT_MODES`) —
   change all three together.
-- Adding a third seller: update `EBAY_SELLER_IDS`, `SELLER_PILL_TO_ID` in
-  `public/app.js`, a `.seller-badge-<id>` colour in `style.css`, and the
-  "$EBAY / $GME" tagline copy in the brokerage (pairing via `EBAY_SELLER_TICKERS`).
+- Adding a seller: update `EBAY_SELLER_IDS`; in `public/app.js`
+  `SELLER_PILL_TO_ID`, `SELLER_FILTER_DEFAULT_TICKER` and `sellerBadgeClass`;
+  the pill in `public/index.html`; a `.seller-badge-<name>` colour in
+  `style.css`; and the "$EBAY / $GME" tagline copy in the brokerage (pairing
+  via `EBAY_SELLER_TICKERS`).
 - UI state persists under `hchs.*` `localStorage` keys (list in `docs/dashboard.md`).
 
 ## Owner decisions (don't re-litigate)

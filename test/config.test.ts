@@ -4,7 +4,6 @@ import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   hasEbayCredentials,
-  hasEbayTradingCredentials,
   loadConfig,
   mixedValuationTickers,
   resolveEbayTradingUserToken,
@@ -120,15 +119,9 @@ describe('loadConfig', () => {
     expect(hasEbayCredentials(loadConfig({}))).toBe(false);
   });
 
-  it('hasEbayTradingCredentials reports both Trading-API keys present', () => {
-    const cfg = loadConfig({ EBAY_DEV_ID: 'd', EBAY_USER_TOKEN: 't' });
-    expect(hasEbayTradingCredentials(cfg)).toBe(true);
-  });
-
-  it('hasEbayTradingCredentials reports token-file based Trading credentials as present', () => {
+  it('resolveEbayTradingUserToken reads a token file', () => {
     withTokenFile({ token: 'from-file-token' }, (tokenFile) => {
       const cfg = loadConfig({ EBAY_DEV_ID: 'd', EBAY_USER_TOKEN_FILE: tokenFile });
-      expect(hasEbayTradingCredentials(cfg)).toBe(true);
       expect(resolveEbayTradingUserToken(cfg)).toBe('from-file-token');
     });
   });
@@ -153,16 +146,11 @@ describe('loadConfig', () => {
     expect(resolveEbayTradingUserToken(cfg)).toBe('env-fallback');
   });
 
-  it('hasEbayTradingCredentials returns false when either Trading-API key is missing', () => {
-    expect(
-      hasEbayTradingCredentials(
-        loadConfig({
-          EBAY_DEV_ID: 'd',
-          EBAY_USER_TOKEN_FILE: '/tmp/definitely-missing-hchs-token-file.json',
-        }),
-      ),
-    ).toBe(false);
-    expect(hasEbayTradingCredentials(loadConfig({ EBAY_USER_TOKEN: 't' }))).toBe(false);
-    expect(hasEbayTradingCredentials(loadConfig({}))).toBe(false);
+  it('resolveEbayTradingUserToken returns null with no token file and no env token', () => {
+    const cfg = loadConfig({
+      EBAY_DEV_ID: 'd',
+      EBAY_USER_TOKEN_FILE: '/tmp/definitely-missing-hchs-token-file.json',
+    });
+    expect(resolveEbayTradingUserToken(cfg)).toBeNull();
   });
 });
