@@ -1,21 +1,4 @@
-import {
-  epochSecondsIso,
-  fetchProviderJson,
-  PriceProviderError,
-  type PriceProvider,
-  type PriceQuote,
-} from './types.js';
-
-interface YahooQuoteEntry {
-  symbol?: string;
-  regularMarketPrice?: number;
-  currency?: string;
-  regularMarketTime?: number;
-}
-
-interface YahooQuoteResponse {
-  quoteResponse?: { result?: YahooQuoteEntry[]; error?: unknown };
-}
+import { fetchProviderJson, PriceProviderError } from './types.js';
 
 interface YahooChartResult {
   meta?: { symbol?: string; currency?: string };
@@ -47,68 +30,24 @@ const DEFAULT_USER_AGENT =
 
 export interface YahooProviderOptions {
   fetchImpl?: typeof fetch;
-  baseUrl?: string;
   userAgent?: string;
 }
 
-export class YahooProvider implements PriceProvider {
+// Historical candles only: live quotes come from Finnhub (docs/dead-ends.md).
+export class YahooProvider {
   readonly name = 'yahoo';
   readonly #fetch: typeof fetch;
-  readonly #baseUrl: string;
   readonly #chartUrl: string;
   readonly #userAgent: string;
 
   constructor(options: YahooProviderOptions = {}) {
     this.#fetch = options.fetchImpl ?? fetch;
-    this.#baseUrl = options.baseUrl ?? 'https://query1.finance.yahoo.com/v7/finance/quote';
     this.#chartUrl = 'https://query1.finance.yahoo.com/v8/finance/chart';
     this.#userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
   }
 
   #headers(): Record<string, string> {
     return { Accept: 'application/json', 'User-Agent': this.#userAgent };
-  }
-
-  async getQuote(symbol: string): Promise<PriceQuote> {
-    const quotes = await this.getQuotes([symbol]);
-    const quote = quotes.get(symbol);
-    if (!quote) {
-      throw new PriceProviderError(this.name, `invalid quote payload for ${symbol}`);
-    }
-    return quote;
-  }
-
-  async getQuotes(symbols: string[]): Promise<Map<string, PriceQuote>> {
-    if (symbols.length === 0) return new Map();
-
-    const url = new URL(this.#baseUrl);
-    url.searchParams.set('symbols', symbols.join(','));
-
-    const body = (await fetchProviderJson(this.name, this.#fetch, url, this.#headers(), {
-      includeBody: true,
-    })) as YahooQuoteResponse;
-    const entries = body.quoteResponse?.result ?? [];
-    const result = new Map<string, PriceQuote>();
-
-    for (const entry of entries) {
-      if (!entry || typeof entry.regularMarketPrice !== 'number' || entry.regularMarketPrice <= 0) {
-        continue;
-      }
-      const sym = entry.symbol ?? '';
-      if (!sym) continue;
-
-      const asOf = epochSecondsIso(entry.regularMarketTime);
-
-      result.set(sym, {
-        symbol: sym,
-        price: entry.regularMarketPrice,
-        currency: entry.currency ?? 'USD',
-        asOf,
-        source: this.name,
-      });
-    }
-
-    return result;
   }
 
   async getHistoricalCandles(

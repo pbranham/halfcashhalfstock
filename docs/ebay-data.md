@@ -14,7 +14,8 @@ Dead ends are in `docs/dead-ends.md`.
   blanket "no network" claim.
 - The Render dev IP is a datacenter; eBay typically returns a 200 "Pardon
   Our Interruption" challenge page for `/bfl/viewbids/*` from this IP, so
-  the reconcile loop falls back to paste mode for nearly every item.
+  the app never fetches it server-side: bid timelines come in by paste import
+  (see "Bid-history reconciliation").
 
 ## Per-item gallery + description
 
@@ -120,12 +121,11 @@ eBay's profile pages only link feedback to items for a limited window
   item/commenter/time). Feedback for untracked items is dropped.
 - `startFeedbackSweep`: hourly loop, same shape as the listing poll
   (prod-gated — shared DB, immediate first tick, single-flight, stop fn).
-  ~48 Trading calls/day for two sellers, against the separate Trading
-  quota (~5,000/day), so negligible.
+  At least 24 Trading calls/day per configured seller (one per feedback page
+  per hour), against the separate Trading quota (~5,000/day), so negligible.
 - Admin action `sweep_feedback` (dry-run default + `apply:true`) with
   Dry run / Apply buttons — the dry run shows per-seller fetch/map counts
-  plus a sample, which is how the Ryan-via-UserID question gets answered
-  empirically on first use.
+  plus a sample.
 - `/api/item` includes `feedback[]` (commenters masked at the boundary,
   same policy as bidders). Item page renders a "Buyer feedback" section
   (hidden when empty) with +/○/− icons and a positive/neutral/negative
@@ -146,8 +146,7 @@ final-price-only path).
 
 Implementation:
 
-- `src/ebay/viewbids.ts` — `fetchViewbidsHtml(numericId)` and
-  `parseViewbids(html)`. The parser anchors on stable tokens, NOT on CSS
+- `src/ebay/viewbids.ts` — `parseViewbids(html)`. The parser anchors on stable tokens, NOT on CSS
   selectors (eBay's class names are obfuscated and churn):
   - **Amount**: `\$\s*([\d,]+\.\d{2})` — bare `$`, no "US " prefix.
   - **Bidder**: `[0-9A-Za-z]\*{2,4}[0-9A-Za-z]` — anonymized `3***2`.

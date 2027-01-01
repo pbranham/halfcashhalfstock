@@ -148,10 +148,6 @@ export function hasEbayCredentials(config: Config): boolean {
   return Boolean(config.EBAY_APP_ID && config.EBAY_CERT_ID);
 }
 
-export function hasEbayTradingCredentials(config: Config): boolean {
-  return Boolean(config.EBAY_DEV_ID && resolveEbayTradingUserToken(config));
-}
-
 export function resolveEbayTradingUserToken(config: Config): string | null {
   const fileToken = readEbayTradingUserTokenFile(config.EBAY_USER_TOKEN_FILE);
   if (fileToken) return fileToken;

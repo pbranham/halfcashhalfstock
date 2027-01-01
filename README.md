@@ -24,10 +24,10 @@ like `BINANCE:BTCUSDT`).
 - Stock quotes from Finnhub (sole live-quote provider); Yahoo Finance is used only for historical daily candles
 - Postgres (optional) for cross-instance request dedup, bid history, and
   OHLC candle storage
-- Background `TickerQueue` service that polls all known tickers continuously
-  and validates new ones on demand
+- Background `TickerQueue` service that polls EBAY, GME and recently viewed
+  tickers, and validates new ones on demand
 - Vanilla static frontend, no bundler, polls every 30 s
-- PWA install support (`manifest.webmanifest`, SVG icon, `hchs` short name)
+- PWA install support (`manifest.webmanifest`, SVG and PNG icons, `hchs` short name)
 
 ## Quickstart (local)
 
@@ -36,7 +36,7 @@ git clone https://github.com/pbranham/halfcashhalfstock.git
 cd halfcashhalfstock
 npm install
 cp .env.example .env
-# fill in EBAY_APP_ID, EBAY_CERT_ID, FINNHUB_API_KEY (recommended)
+# uncomment and fill in EBAY_APP_ID, EBAY_CERT_ID, FINNHUB_API_KEY (recommended)
 npm run dev
 # open http://localhost:3000
 ```
@@ -96,7 +96,7 @@ crumb token). Yahoo is still used for historical daily candles.
 
 When `DATABASE_URL` is set, the server enables:
 
-- **Cross-instance dedup** via `cache_entries` — multiple Render replicas
+- **Cross-instance dedup** via `cache_entries` — multiple replicas
   share the same upstream API responses
 - **Bid history persistence** in `listings` and `bids` — the dashboard's
   "most recent bid" is sourced from here
@@ -115,7 +115,7 @@ automatically.
 | `EBAY_CERT_ID`            | yes\*    | —             | eBay OAuth `client_secret`                                         |
 | `EBAY_DEV_ID`             | no       | —             | Required for Trading API (per-bid timestamps)                      |
 | `EBAY_USER_TOKEN`         | no       | —             | Auth'n'Auth user token; alternative to file                        |
-| `EBAY_USER_TOKEN_FILE`    | no       | `.cache/...`  | Path to JSON file containing the user token                        |
+| `EBAY_USER_TOKEN_FILE`    | no       | `.cache/ebay-auth-token.json` | Token file (JSON or bare text); takes precedence over `EBAY_USER_TOKEN` |
 | `EBAY_SELLER_IDS`         | no       | `boilerpaulie,ryan_5050,gamestop` | Comma-separated seller usernames to track. Legacy `EBAY_SELLER_ID` (single value) is accepted as a fallback. |
 | `EBAY_SELLER_TICKERS`     | no       | `boilerpaulie:GME,ryan_5050:EBAY,gamestop:EBAY` | `seller:TICKER,...` pairing for "By seller" valuation; sellers absent from the map use `STOCK_SYMBOL` |
 | `EBAY_RATE_LIMIT_DEFER_SELLERS` | no | `boilerpaulie,ryan_5050` | Sellers polled less often after an eBay rate-limit response. `none` defers nobody. |
@@ -143,7 +143,7 @@ automatically.
 | GET    | `/healthz`                 | Liveness probe; always 200 once the server is listening                      |
 | GET    | `/api/snapshot`            | JSON snapshot. Query: `symbol` (1–20 chars, regex `^[A-Z][A-Z0-9.\-:]{0,19}$`); falls back to `STOCK_SYMBOL` if absent or invalid. Unknown symbols are validated through the TickerQueue (synchronous, up to ~4s). |
 | GET    | `/api/health`              | Health JSON (`ok`/`degraded`/`error`; 503 on DB failure); see `docs/operations.md` |
-| GET    | `/api/item`                | Per-item audit data (bids, feedback, gallery). Query: `itemId`. |
+| GET    | `/api/item`                | Per-item audit data (bids, feedback, gallery). Query: `id`. Requires Postgres. |
 | GET    | `/api/ohlc-history`        | Retained daily OHLC for the performance chart. Query: `tickers`, `days`. |
 | GET    | `/api/ticker-logo`         | Server-side logo.dev proxy (keeps `LOGO_DEV_TOKEN` off the client); cached 24h in memory and in the browser. Query: `symbol`. |
 | GET/POST | `/api/admin/*`           | Admin stats + maintenance (`ADMIN_TOKEN`); all actions are `POST /api/admin/cleanup`. |
@@ -156,20 +156,26 @@ Admin actions not described elsewhere (`docs/ebay-data.md`, `docs/dashboard.md`)
 `bids.removed_at`), `restore_listings` (clear `listings.ended_at`), `list_stuck_listings`,
 `force_mark_ended` (`itemId`), `delete_environment` / `rename_environment` (`request_stats`
 environment labels), `delete_before` (deletes `request_stats` / `session_stats` / `seen_ips`
-rows older than a date).
+rows older than a date, passed in `environment`).
 
-`/api/snapshot`, `/api/history`, `/api/ohlc`, and `/api/debug/ohlc-stats` are
-rate-limited at 60 requests/min/IP.
+Every `/api/*` route except `/api/health` counts against one shared limit of
+60 requests/min/IP.
 
 ### Snapshot payload shape
 
 ```jsonc
 {
   "stock": { "symbol": "EBAY", "price": 86.42, "currency": "USD", "asOf": "...", "source": "finnhub" },
+  "stocks": [ /* every quote used; one per stock in "By seller" mode */ ],
+  "valuationMode": "single", // or "mixed"
   "items": [ /* per-listing objects with bid, half-cash, half-stock fields */ ],
+  "endedItems": [ /* ended auctions, with live and end-time splits */ ],
   "totals": { "listingsCount": 12, "pricedCount": 12, "bidsCount": 47, "bidUsd": 1234.56, "split": { "cashUsd": 617.28, "stockUsd": 617.28, "shares": 7.1432 } },
   "lastBid": { "itemId": "...", "bidTime": "...", "bidAmountUsd": 100 }, // present when Trading API is configured
-  "generatedAt": "2026-05-09T..."
+  "endedTotals": { /* like totals, plus splitAtEnd and pricedAtEndCount */ },
+  "generatedAt": "2026-05-09T...",
+  "degraded": false, // true while serving stale cached data
+  "tickerLogoUrl": null // set when LOGO_DEV_TOKEN is configured
 }
 ```
 
@@ -222,22 +228,19 @@ many users submit custom tickers.
   startup, with a skip-if-fresh check to avoid re-fetching on every restart.
 - Custom tickers do **not** get historical backfill — they accumulate 1m
   candles forward from first sighting. Keeps the DB bounded.
-- Quota math: passive ~5 calls / 30s + active 1 call / drain when queue
-  non-empty ≈ 24 calls/min worst case, well under Finnhub's 60/min limit.
+- Quote calls: one per polled ticker per passive round (EBAY, GME and any
+  custom ticker viewed in the last 30 min), plus one per newly submitted
+  ticker. Finnhub's free tier allows 60 calls/min.
 
 ## PWA install
 
-The frontend ships a web app manifest, an SVG icon, and the iOS-specific
-meta tags needed to install to a phone home screen.
+The frontend ships a web app manifest, SVG and PNG icons (including
+`public/apple-touch-icon.png` for iOS), and the iOS-specific meta tags needed
+to install to a phone home screen.
 
 - **Android Chrome**: ⋮ menu → Install app (or "Add to Home screen").
   Home-screen label: **hchs**.
 - **iOS Safari**: Share → Add to Home Screen. Label: **hchs**.
-
-iOS pre-16.4 doesn't render SVG favicons cleanly and may show a screenshot
-icon on the home screen. Replace `public/icon.svg` with a 180×180 PNG (and
-update the `apple-touch-icon` link in `index.html`) if pixel-perfect iOS
-icons matter.
 
 ## Scripts
 
@@ -252,6 +255,8 @@ icons matter.
 | `npm run format`    | Prettier write                               |
 
 ## Deploy
+
+Where production runs: [`docs/operations.md`](docs/operations.md#deployments).
 
 ### Docker
 
@@ -272,6 +277,9 @@ docker run --rm -p 3000:3000 --env-file .env halfcashhalfstock
 persistence, attach a Postgres add-on and Render will set `DATABASE_URL`
 automatically. Set `ENABLE_DEBUG_ENDPOINTS=true` on staging only if you want
 to verify backfill via `/api/debug/ohlc-stats`.
+
+`render.yaml` pins the legacy `EBAY_SELLER_ID` to one seller; set
+`EBAY_SELLER_IDS` in the dashboard to track all of them.
 
 ### Anywhere else
 
@@ -312,15 +320,8 @@ own VPS — all the same `docker run` invocation.
                        └──────────────────┘
 ```
 
-- All upstream calls are TTL-cached with single-flight coalescing in
-  `src/cache.ts`. When Postgres is configured, `DbBackedCache` checks the DB
-  for a fresh entry before any in-process miss reaches upstream — multiple
-  replicas share the same payloads.
-- Listings are normalized in `src/ebay/seller.ts`; non-USD bids are kept in
-  the per-item view but excluded from totals so currencies never silently mix.
-- The half/half math (`src/math.ts`) is a pure function with input validation;
-  it's the single place to swap to a Decimal type if precision ever matters.
-- `src/snapshot.ts` composes the final JSON response from listings + price.
+Module map and cross-cutting patterns (caching, single-flight, stale
+fallback): [`docs/architecture.md`](docs/architecture.md).
 
 ## Data persistence
 
@@ -329,7 +330,7 @@ Schema migrations live under `migrations/` and run at startup in lexical order.
 | Table             | Purpose                                                               |
 | ----------------- | --------------------------------------------------------------------- |
 | `listings`        | Current state per item, upserted on every snapshot poll               |
-| `bids`            | Append-only individual bids (Trading API), `(item, time, bidder)` PK  |
+| `bids`            | Individual bids (Trading API or pasted bid history), unique on `(item, time, bidder)` |
 | `cache_entries`   | JSONB payloads keyed by cache_key with `expires_at` for cross-replica dedup |
 | `ohlc_data`       | OHLC candles, PK includes `interval` ('15m', '1m', '1d'); 1d rows are never purged |
 | `listing_snapshots` | Deduped per-listing price/bid history |
@@ -340,8 +341,8 @@ Schema migrations live under `migrations/` and run at startup in lexical order.
 
 - 15m candles older than 14 days → deleted
 - 1m candles older than 5 days → deleted
-- Custom-ticker rows age out naturally — once 1m data goes stale (5d), the
-  ticker drops out of the passive poll's known-ticker set
+- A custom ticker leaves the passive poll 30 min after it was last viewed; once
+  its 1m data is older than 5 days it is validated afresh on next use
 
 ## Security posture
 
@@ -349,13 +350,13 @@ Schema migrations live under `migrations/` and run at startup in lexical order.
 - Helmet sets a strict CSP (`default-src 'self'`; `manifest-src 'self'` for
   PWA install; `img-src` allows `*.ebayimg.com` for thumbnails; no inline
   scripts/styles).
-- All API routes are rate-limited (60 req/min/IP).
 - Ticker symbols and seller IDs are regex-validated before being interpolated
   into upstream filter syntax or URL paths.
 - `/api/debug/ohlc-stats` is gated behind `ENABLE_DEBUG_ENDPOINTS=true` so
   production deploys don't accidentally expose internals.
-- Errors return generic 503 messages; details only appear in structured logs.
-- Docker image runs as the unprivileged `node` user with no shell.
+- With `NODE_ENV=production`, errors return a generic 503 and details only
+  appear in structured logs; otherwise the response includes the error message.
+- Docker image runs as the unprivileged `node` user.
 
 ## Disclaimer
 

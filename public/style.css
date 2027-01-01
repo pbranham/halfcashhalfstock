@@ -918,7 +918,6 @@ main {
 
 /* Smaller cards get a shorter image so the whole card fits the fold, and a
    slightly smaller price so the price + bids/time line stays on one row. */
-.items.view-grid-sm .item-image,
 .items.view-grid-sm .item-gallery {
   aspect-ratio: 3 / 2;
 }
@@ -954,7 +953,6 @@ main {
   display: contents;
 }
 
-.items.view-list .item-image,
 .items.view-list .item-gallery {
   grid-area: img;
   width: 72px;
@@ -968,8 +966,7 @@ main {
 }
 /* List rows are too small for a carousel to be useful — hide the nav UI;
    the underlying scroll still works on touch if anyone wants to flip. */
-.items.view-list .gallery-nav,
-.items.view-list .gallery-dots {
+.items.view-list .gallery-nav {
   display: none;
 }
 
@@ -1050,7 +1047,6 @@ main {
     row-gap: 6px;
     padding: 10px 14px 12px 0;
   }
-  .items.view-list .item-image,
   .items.view-list .item-gallery {
     align-self: start;
     margin-top: 2px;
@@ -1078,19 +1074,10 @@ main {
   flex-direction: column;
 }
 
-.item-image {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  background: var(--bg-elev);
-  object-fit: cover;
-  display: block;
-}
-
 /* Carousel: a horizontal scroll-snap track holding one img per gallery
-   entry. Touch users swipe; pointer users get prev/next buttons + dot
-   indicators that update on scroll via the existing IntersectionObserver
-   wiring in app.js. Falls back gracefully to "primary image only" when
-   additionalImages is empty (the buttons + dots hide). */
+   entry. Touch users swipe; pointer users get prev/next buttons; a counter
+   shows the position (public/gallery.js). With one image the gallery is just
+   the picture. */
 .item-gallery {
   position: relative;
   width: 100%;

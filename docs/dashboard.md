@@ -11,7 +11,7 @@ both the active and ended snapshot views.
 
 Frontend behaviour:
 
-- `[All] [Mine] [Ryan]` pills above the controls bar — filter persisted in
+- `[All] [Mine] [Ryan] [GameStop]` pills above the controls bar — filter persisted in
   `localStorage.hchs.sellerFilter`. The active filter drives the active list,
   the ended list, both totals cards, and the "most recent bid" widget — all
   re-aggregated client-side from the filtered subset.
@@ -22,14 +22,12 @@ Frontend behaviour:
   (`(i.finalBidCount ?? 0) > 0`). They're still in the snapshot payload
   for any future "include unsold" toggle.
 - Per-card `@sellerId` chip next to the Auction/Ended tag with seller-specific
-  colors (`.seller-badge-mine` / `.seller-badge-ryan`).
+  colors (`.seller-badge-mine` / `-ryan` / `-gamestop`).
 - Sort selection is shared by active and ended lists. For ended, `price-low`
   / `price-high` use `finalPriceUsd`, `most-bids` uses `finalBidCount`, and
   `ending-soonest` / `recent-bid-activity` fall back to most-recently-ended.
 
-If you add a third seller later, update both `EBAY_SELLER_IDS` and the
-hard-coded `SELLER_PILL_TO_ID` map at the top of `public/app.js` — and add a
-new `.seller-badge-<id>` color in `style.css`.
+Adding a seller: checklist under "Frontend rules" in `/CLAUDE.md`.
 
 ## End-time stock-price toggle
 
@@ -48,9 +46,7 @@ Data path:
   preference `1m > 15m > 1d`. Returns null when no row covers `when`.
 - The snapshot endpoint calls it for every USD-denominated ended item against
   the currently-selected ticker, builds a `Map<itemId, close|null>`, and
-  passes it to `composeSnapshot` (5th arg; the 6th is the
-  `additionalImagesByItemId` map used by the gallery feature, the 7th the
-  `ValuationContext` for "By seller" mode).
+  passes it to `composeSnapshot` as `endTimeClosesByItemId`.
 - The OHLC table's `interval='1d'` rows are exempt from `purgeOldOhlcData`,
   so daily history accumulates indefinitely. Populate it via the
   `backfill_ohlc_history` admin action (defaults: tickers `EBAY,GME`, range
@@ -80,8 +76,8 @@ old behavior). The label is "By seller"; the wire/`localStorage` value is
   and `endTimeSplit` are then denominated in its seller ticker, and
   end-time OHLC closes are looked up per seller ticker (cache key is
   `${itemId}:${ticker}`). The seller→ticker map lives in `config.ts`
-  (`resolveSellerTicker`, default `boilerpaulie:GME,ryan_5050:EBAY`,
-  overridable via `EBAY_SELLER_TICKERS`).
+  (`resolveSellerTicker`; default pairing and the `EBAY_SELLER_TICKERS`
+  override: `/README.md`).
 - **Snapshot shape** (additive — existing single-ticker callers unaffected):
   every `ListingView`/`EndedListingView` carries `valuationTicker`; the
   snapshot root carries `stocks: PriceQuote[]` (one entry in single mode,
@@ -100,10 +96,8 @@ old behavior). The label is "By seller"; the wire/`localStorage` value is
   splits grouped by ticker via `sumSplitsByTicker`.
 - The **item page is unaffected** — it never read the dashboard's stored
   ticker, and each item belongs to exactly one seller (one stock) anyway.
-- If you add a third seller, the pairing comes from `EBAY_SELLER_TICKERS`
-  (or the default map); the header/totals/brokerage already render N stock
-  rows, but the brokerage tagline hard-codes "$EBAY / $GME" copy — update
-  it there.
+- The header/totals/brokerage render one row per paired stock; the brokerage
+  tagline hard-codes "$EBAY / $GME" copy.
 
 ## Gallery carousel, lightbox, description iframe
 
@@ -201,7 +195,7 @@ the number if the pair is still tight (for example at 320px).
 
 Dashboard state lives in `localStorage`:
 
-- `hchs.sellerFilter` — `all` / `mine` / `ryan`
+- `hchs.sellerFilter` — `all` / `mine` / `ryan` / `gamestop`
 - `hchs.endedPriceMode` — `live` / `at-end`
 - `hchs.endedWindow` — `recent` (last 14 days) / `all`
 - `hchs.viewMode` — `list` / `grid-sm` / `grid-md` / `grid-lg`

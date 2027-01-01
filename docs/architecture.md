@@ -8,7 +8,7 @@ setup, env vars, endpoints, schema live in `/README.md`.
 ```
 src/
   server.ts                  HTTP, routes, request-stats wiring, graceful shutdown
-  config.ts                  zod env schema; resolveEbayTradingUserToken / has*Credentials helpers
+  config.ts                  zod env schema; resolveEbayTradingUserToken / hasEbayCredentials helpers
   cache.ts                   TtlCache + DbBackedCache (single-flight, stale-fallback, U+0000 strip)
   log.ts                     Logger + errorMessage(err)
   time.ts                    re-exports MINUTE_MS / HOUR_MS / DAY_MS; msAgo, daysAgo, isoOrNull
@@ -36,10 +36,10 @@ src/
     item-details.ts          fetchItemDetails → gallery + description per item
     trading.ts               GetAllBidders + GetItem + GetFeedback XML clients
     bid-history.ts           fetchBidHistory: DB-first, Trading API fallback, DB final fallback
-    viewbids.ts              public bid-history page scraper + parser (current path)
+    viewbids.ts              parser for the pasted public bid-history page (current path)
   prices/
     finnhub.ts, provider.ts, types.ts   Finnhub-only quote chain
-    yahoo.ts                 getHistoricalCandles ONLY (quote endpoint dead; see `docs/dead-ends.md`)
+    yahoo.ts                 historical candles only (see `docs/dead-ends.md`)
 public/
   index.html  app.js         dashboard (active + recently ended)
   item.html   item.js        per-item audit page (gallery + description iframe)
@@ -57,8 +57,7 @@ public/
                              MINUTE_MS/HOUR_MS/DAY_MS (re-exported from constants.js)
   *.css       theme-init.js
 test/
-  roughly one *.test.ts per src/ module (not client.ts, bid-history.ts, db/migrate.ts,
-  db/pool.ts); vitest, no jsdom
+  *.test.ts, mostly one per src/ module; vitest, no jsdom
 migrations/  NNN_*.sql, applied in order, recorded in `_migrations` table
 ```
 
@@ -86,9 +85,8 @@ comfortably under it:
   and served from the last good result; other sellers keep the normal
   cadence. Poll frequency is never increased. Tests:
   `test/seller-poll.test.ts`.
-- **Ticker queue scoping** (`TickerQueue`): the passive price-poll refreshes
-  only EBAY + GME forever, plus any custom ticker viewed within the last
-  30 min. Custom tickers age out so we don't hammer Finnhub for every
+- **Ticker queue scoping** (`TickerQueue`, flow in `/README.md`): custom
+  tickers age out of the passive poll so we don't hammer Finnhub for every
   symbol ever typed into the dropdown. "By seller" mode (`?symbol=MIXED`)
   fetches both EBAY + GME per snapshot, but both are already always-warm,
   so it adds no Finnhub cost beyond what single-ticker viewing already
@@ -150,4 +148,4 @@ hits when the snapshot cache misses.
   covered by ESLint — load the pages in a browser to check a change.
 - **DB-first reads**: `bid-history.ts` and `DbBackedCache` always check
   Postgres before any upstream call — minimizes API quota and works across
-  multiple Render instances.
+  multiple instances.

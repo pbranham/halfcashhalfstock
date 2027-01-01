@@ -1,14 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  fetchViewbidsHtml,
   parseEbayDate,
   parseViewbids,
   ViewbidsParseError,
 } from '../src/ebay/viewbids.js';
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 // The bidders parseViewbids finds active in `html`.
 function biddersIn(html: string): string[] {
@@ -333,45 +328,5 @@ describe('parseViewbids', () => {
     // zero bidder tokens.
     const result = parseViewbids(SELLER_VIEW_FIXTURE);
     expect(result.bids.find((b) => b.bidAmount === 40)?.bidder).toBe('deck_hand_jesse');
-  });
-});
-
-describe('fetchViewbidsHtml', () => {
-  it('returns ok with the page HTML on a 200 response', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response('<html>bid history</html>', { status: 200 }),
-    );
-    const outcome = await fetchViewbidsHtml('336571278724');
-    expect(outcome.status).toBe('ok');
-  });
-
-  it('classifies a 403 as blocked', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 403 }));
-    const outcome = await fetchViewbidsHtml('336571278724');
-    expect(outcome).toEqual({ status: 'blocked', httpStatus: 403 });
-  });
-
-  it('classifies a 200 challenge page as blocked', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response('<html>Pardon Our Interruption</html>', { status: 200 }),
-    );
-    const outcome = await fetchViewbidsHtml('336571278724');
-    expect(outcome.status).toBe('blocked');
-  });
-
-  it('classifies a network failure as error', async () => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('ECONNRESET'));
-    const outcome = await fetchViewbidsHtml('336571278724');
-    expect(outcome).toEqual({ status: 'error', message: 'ECONNRESET' });
-  });
-
-  it('requests the bfl/viewbids URL with browser headers', async () => {
-    const spy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response('<html>ok</html>', { status: 200 }));
-    await fetchViewbidsHtml('336571278724');
-    const [url, init] = spy.mock.calls[0]!;
-    expect(String(url)).toContain('/bfl/viewbids/336571278724');
-    expect((init?.headers as Record<string, string>)['User-Agent']).toMatch(/Chrome/);
   });
 });
