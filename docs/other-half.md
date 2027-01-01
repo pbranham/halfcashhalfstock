@@ -23,7 +23,7 @@ P&L, if built, should also key off this flag.) The slim
 header stays visible when collapsed so it's re-enableable.
 
 - Pure frontend transform of data already on the snapshot:
-  `aggregateBrokerage(endedItems, priceForTicker, tickerOrder)` in `app.js`
+  `aggregateBrokerage(endedItems, priceForTicker, tickerOrder)` in `holdings.js`
   marks each sold item's `endTimeSplit` (shares + stock-half dollars at its
   end-time close) to the live price of its `valuationTicker`. No new data.
   Returns `{ positions, byTicker, total, excludedCount }`: `byTicker` is a

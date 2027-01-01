@@ -45,6 +45,7 @@ public/
   index.html  app.js         dashboard (active + recently ended)
   item.html   item.js        per-item audit page (gallery + description iframe)
   price-history.js           item page's visible-price reconstruction (proxy bidding, starting price); pure, unit-tested
+  holdings.js                dashboard money maths (totals, The Other Half positions/lots/P&L, value over time); pure, unit-tested
   admin.html  admin.js       admin dashboard + maintenance actions
   head-common.html           the one shared <head> (meta/theme-init/style.css/icon) for admin.html + item.html;
                              src/server.ts expands the <!--#head-common--> marker when serving those two pages
