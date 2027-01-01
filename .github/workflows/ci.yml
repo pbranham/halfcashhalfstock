@@ -5,13 +5,14 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   check:
-    # This repository is public: pull requests from forks don't get a runner.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # This repository is public: pull requests from forks don't get a runner. A fork
+    # can edit this line in its own pull request, so the repository's Actions setting
+    # must also require approval for all external contributors.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, ci]
     timeout-minutes: 30
     steps:
