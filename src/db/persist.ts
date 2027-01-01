@@ -135,53 +135,6 @@ export async function insertBids(
   return insertBidRows(pool, itemId, bids.filter(isStorableBid));
 }
 
-export async function reconcileBids(
-  pool: Pool,
-  itemId: string,
-  freshBids: readonly BidRecord[],
-): Promise<{ inserted: number; removed: number }> {
-  const existing = await pool.query<{
-    bidder: string;
-    bid_time: Date;
-    bid_amount_usd: string;
-  }>(
-    `SELECT bidder, bid_time, bid_amount_usd
-     FROM bids
-     WHERE item_id = $1 AND removed_at IS NULL`,
-    [itemId],
-  );
-
-  const freshKeys = new Set(
-    freshBids
-      .filter((b) => b.bidTime && Number.isFinite(b.bidAmount))
-      .map((b) => `${b.bidder || 'unknown'}|${new Date(b.bidTime).toISOString()}`),
-  );
-
-  const toMarkRemoved = existing.rows.filter((row) => {
-    const key = `${row.bidder}|${row.bid_time.toISOString()}`;
-    return !freshKeys.has(key);
-  });
-
-  let removed = 0;
-  if (toMarkRemoved.length > 0) {
-    const values: unknown[] = [itemId];
-    const clauses = toMarkRemoved.map((row) => {
-      const base = values.length + 1;
-      values.push(row.bidder, row.bid_time);
-      return `(bidder = $${base} AND bid_time = $${base + 1})`;
-    });
-    const res = await pool.query(
-      `UPDATE bids SET removed_at = NOW()
-       WHERE item_id = $1 AND removed_at IS NULL AND (${clauses.join(' OR ')})`,
-      values,
-    );
-    removed = res.rowCount ?? 0;
-  }
-
-  const inserted = freshBids.length > 0 ? await insertBids(pool, itemId, freshBids) : 0;
-  return { inserted, removed };
-}
-
 // Carries the retraction timestamp alongside the standard BidRecord fields.
 // Mirrors RetractedBid from src/ebay/viewbids.ts but kept local to persist so
 // this module doesn't depend on the eBay subdirectory.
@@ -298,7 +251,7 @@ export async function persistSnapshot(
     await insertListingSnapshotIfChanged(pool, listing);
     listingsTouched += 1;
     if (bids && bids.length > 0) {
-      // NOTE: we deliberately do NOT call reconcileBids here. eBay's
+      // Append-only: bids are never marked removed here. eBay's
       // GetAllBidders API returns one entry per unique bidder (their
       // highest bid), not every individual bid. So when a bidder re-bids,
       // their old DB entry won't match the new API response — but that
