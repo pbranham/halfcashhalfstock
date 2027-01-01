@@ -158,7 +158,8 @@ describe('reconcileItemBids', () => {
     const client = {
       query: vi.fn().mockImplementation((sql: string, params?: unknown[]) => {
         if (/^UPDATE listings/.test(sql) && stored) {
-          return Promise.resolve({ rows: [{ current_price_usd: params?.[1] ?? STORED_PRICE }], rowCount: 1 });
+          const kept = /COALESCE\(\$2, current_price_usd\)/.test(sql) ? STORED_PRICE : null;
+          return Promise.resolve({ rows: [{ current_price_usd: params?.[1] ?? kept }], rowCount: 1 });
         }
         if (/^DELETE/.test(sql)) return Promise.resolve({ rows: [], rowCount: 8 });
         if (/^INSERT/.test(sql)) return Promise.resolve({ rows: [], rowCount: 12 });

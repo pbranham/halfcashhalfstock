@@ -200,7 +200,11 @@ describe('createApp', () => {
 
   it('fetches a logo once for everyone, and keeps serving it when logo.dev fails', async () => {
     await startApp({ config: loadConfig({ LOGO_DEV_TOKEN: 'pk_test' }) });
-    const upstream = upstreamFetch(async () => new Response('png', { headers: { 'content-type': 'image/png' } }));
+    // Slow enough that both requests below are waiting on it.
+    const upstream = upstreamFetch(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+      return new Response('png', { headers: { 'content-type': 'image/png' } });
+    });
     const logo = async () => {
       const res = await fetch(`${baseUrl}/api/ticker-logo?symbol=gme`);
       return [res.status, res.headers.get('content-type'), await res.text()];
