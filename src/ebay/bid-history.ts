@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { getItemBidHistory, type BidRecord, type ItemBidHistory } from './trading.js';
+import { getItemBidHistory, highestBidAmount, type BidRecord, type ItemBidHistory } from './trading.js';
 import { TtlCache } from '../cache.js';
 
 const BID_HISTORY_TTL_MS = 30_000;
@@ -20,38 +20,16 @@ export async function fetchBidHistory(
   userToken: string,
   db?: Pool | null,
 ): Promise<CachedBidHistory | null> {
-  let history: ItemBidHistory | null = null;
-
-  const dbBids = db ? await checkDbActiveBids(db, itemId) : null;
-  if (dbBids && dbBids.length === currentBidCount) {
-    history = {
-      itemId,
-      bidCount: currentBidCount,
-      currentPrice: dbBids[dbBids.length - 1]?.bidAmount ?? 0,
-      bids: dbBids,
-    };
-  } else {
-    try {
-      history = await tradeCache.get(
-        `bid-history-${itemId}`,
-        BID_HISTORY_TTL_MS,
-        () => getItemBidHistory(itemId, devId, userToken),
-      );
-    } catch {
-      history = null;
-    }
-  }
-
-  // Fallback: if the API failed or returned nothing useful, fall back to
-  // whatever bid history we have in the DB so the dashboard's "most
-  // recent bid" line and per-item lastBidTime keep working.
-  if ((!history || history.bids.length === 0) && dbBids && dbBids.length > 0) {
-    history = {
-      itemId,
-      bidCount: dbBids.length,
-      currentPrice: dbBids[dbBids.length - 1]?.bidAmount ?? 0,
-      bids: dbBids,
-    };
+  const saved = db ? await savedBidHistory(db, itemId) : null;
+  let history = saved;
+  if (saved?.bidCount !== currentBidCount) {
+    const fetched = await tradeCache
+      .get(`bid-history-${itemId}`, BID_HISTORY_TTL_MS, () => getItemBidHistory(itemId, devId, userToken))
+      .catch(() => null);
+    // If the API failed or returned nothing useful, keep whatever bid history
+    // we have in the DB so the dashboard's "most recent bid" line and per-item
+    // lastBidTime keep working.
+    if (fetched && (fetched.bids.length > 0 || !saved)) history = fetched;
   }
 
   if (!history) return null;
@@ -66,7 +44,7 @@ export async function fetchBidHistory(
   };
 }
 
-async function checkDbActiveBids(pool: Pool, itemId: string): Promise<BidRecord[] | null> {
+async function savedBidHistory(pool: Pool, itemId: string): Promise<ItemBidHistory | null> {
   try {
     const result = await pool.query(
       `SELECT bidder, bid_time, bid_amount_usd FROM bids
@@ -75,11 +53,12 @@ async function checkDbActiveBids(pool: Pool, itemId: string): Promise<BidRecord[
       [itemId],
     );
     if (result.rows.length === 0) return null;
-    return result.rows.map((row) => ({
+    const bids: BidRecord[] = result.rows.map((row) => ({
       bidder: row.bidder as string,
       bidTime: new Date(row.bid_time as Date).toISOString(),
       bidAmount: parseFloat(row.bid_amount_usd as string),
     }));
+    return { itemId, bidCount: bids.length, currentPrice: highestBidAmount(bids), bids };
   } catch {
     return null;
   }
