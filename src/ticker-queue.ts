@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { errorMessage, type Logger } from './log.js';
 import type { YahooProvider } from './prices/yahoo.js';
-import type { PriceProvider, PriceQuote } from './prices/types.js';
+import { PriceProviderError, type PriceProvider, type PriceQuote } from './prices/types.js';
 import { storeOhlcData, bulkInsertOhlcData, purgeOldOhlcData } from './db/persist.js';
 import { HOUR_MS, MINUTE_MS, isoOrNull } from './time.js';
 
@@ -167,7 +167,7 @@ export class TickerQueue {
   // circuits validation, so this is the only signal that keeps a known
   // custom ticker warm in the passive poll.
   markRequested(symbol: string): void {
-    if (this.#alwaysActive.has(symbol)) return;
+    if (this.#alwaysActive.has(symbol) || this.isBlacklisted(symbol)) return;
     this.#requestedAt.set(symbol, Date.now());
   }
 
@@ -247,13 +247,19 @@ export class TickerQueue {
     }
   }
 
-  private async fetchQuotes(tickers: string[]): Promise<Map<string, PriceQuote>> {
+  // Quotes for `tickers`; `unknown` holds those the provider has no price for.
+  // A ticker in neither could not be priced just now (provider down, rate limit).
+  private async fetchQuotes(
+    tickers: string[],
+  ): Promise<{ quotes: Map<string, PriceQuote>; unknown: Set<string> }> {
     const quotes = new Map<string, PriceQuote>();
+    const unknown = new Set<string>();
     const results = await Promise.all(
       tickers.map(async (t) => {
         try {
           return [t, await this.#priceProvider.getQuote(t)] as const;
-        } catch {
+        } catch (err) {
+          if (err instanceof PriceProviderError && err.unknownSymbol) unknown.add(t);
           return [t, null] as const;
         }
       }),
@@ -261,7 +267,7 @@ export class TickerQueue {
     for (const [t, quote] of results) {
       if (quote && quote.price > 0) quotes.set(t, quote);
     }
-    return quotes;
+    return { quotes, unknown };
   }
 
   private async runActiveDrain(): Promise<void> {
@@ -270,16 +276,24 @@ export class TickerQueue {
     const tickers = Array.from(this.#activeQueue);
     this.#activeQueue.clear();
 
-    const quotes = await this.fetchQuotes(tickers);
+    const { quotes, unknown } = await this.fetchQuotes(tickers);
 
     for (const ticker of tickers) {
       const quote = quotes.get(ticker);
-      if (quote && quote.price > 0) {
-        await this.persistLiveQuote(ticker, quote);
+      if (quote) {
         this.#knownTickers.add(ticker);
         this.resolveAll(ticker, { valid: true, symbol: ticker, price: quote.price });
+        try {
+          await this.persistLiveQuote(ticker, quote);
+        } catch (err) {
+          // The next passive poll stores it.
+          this.#log.warn('storing a new ticker failed', { ticker, error: errorMessage(err) });
+        }
+      } else if (!unknown.has(ticker)) {
+        this.resolveAll(ticker, { valid: false, symbol: ticker, error: 'fetch_failed' });
       } else {
         this.#negativeCache.set(ticker, Date.now() + this.#negativeCacheTtlMs);
+        this.#requestedAt.delete(ticker);
         this.resolveAll(ticker, { valid: false, symbol: ticker, error: 'invalid_ticker' });
       }
     }
@@ -296,7 +310,7 @@ export class TickerQueue {
     const tickers = this.activePollSet();
     if (tickers.length === 0) return;
 
-    const quotes = await this.fetchQuotes(tickers);
+    const { quotes } = await this.fetchQuotes(tickers);
 
     let stored = 0;
     let skipped = 0;
@@ -318,7 +332,6 @@ export class TickerQueue {
   private async persistLiveQuote(ticker: string, quote: PriceQuote): Promise<boolean> {
     const lastAsOf = this.#lastQuoteAsOf.get(ticker);
     if (lastAsOf === quote.asOf) return false;
-    this.#lastQuoteAsOf.set(ticker, quote.asOf);
 
     const periodStart = new Date();
     periodStart.setSeconds(0, 0);
@@ -330,6 +343,7 @@ export class TickerQueue {
       quote.source,
       '1m',
     );
+    this.#lastQuoteAsOf.set(ticker, quote.asOf);
     return true;
   }
 

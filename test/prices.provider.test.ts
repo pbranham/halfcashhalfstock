@@ -47,6 +47,18 @@ describe('ChainedPriceProvider', () => {
     await expect(chained.getQuote('EBAY')).rejects.toThrow(/a: one; b: two/);
   });
 
+  it.each([
+    [true, true],
+    [false, false],
+  ])('calls a symbol unknown only if every provider does (%s)', async (second, unknownSymbol) => {
+    const failing = (name: string, unknown: boolean) =>
+      stubProvider(name, async () => {
+        throw new PriceProviderError(name, 'no', undefined, unknown);
+      });
+    const chained = new ChainedPriceProvider([failing('a', true), failing('b', second)]);
+    await expect(chained.getQuote('NOPE')).rejects.toMatchObject({ unknownSymbol });
+  });
+
   it('rejects construction with no providers', () => {
     expect(() => new ChainedPriceProvider([])).toThrow(RangeError);
   });

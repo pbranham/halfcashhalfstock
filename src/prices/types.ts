@@ -16,6 +16,9 @@ export class PriceProviderError extends Error {
     readonly providerName: string,
     message: string,
     override readonly cause?: unknown,
+    // The provider answered and has no price for the symbol, as opposed to
+    // failing to answer.
+    readonly unknownSymbol = false,
   ) {
     super(message);
     this.name = 'PriceProviderError';
