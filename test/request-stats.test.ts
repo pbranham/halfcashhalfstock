@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { Pool } from 'pg';
 import { classifyUserAgent, RequestStatsCollector } from '../src/request-stats.js';
 
 describe('classifyUserAgent', () => {
@@ -67,5 +68,31 @@ describe('RequestStatsCollector', () => {
     expect(live.endpointsLast5Min[0]?.endpoint).toBe('/api/snapshot');
     expect(live.endpointsLast5Min[0]?.count).toBe(2);
     expect(live.uniqueIpsLast5Min).toBe(2);
+  });
+
+  it('stores each visitor once per hour, hashed, for the unique-visitor count', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-05-07T12:10:00Z') });
+    const query = vi.fn().mockResolvedValue({ rows: [], rowCount: 0 });
+    const collector = new RequestStatsCollector({ query } as unknown as Pool, 'test');
+    try {
+      collector.start();
+      for (const [path, ip] of [
+        ['/api/snapshot', '1.2.3.4'],
+        ['/api/item', '1.2.3.4'],
+        ['/api/snapshot', '5.6.7.8'],
+      ] as const) {
+        collector.recordEnd(collector.recordStart(), path, 200, ip, 'Mozilla');
+      }
+      await vi.advanceTimersByTimeAsync(60_000);
+      const insert = query.mock.calls.find(([sql]) => /INSERT INTO seen_ips/.test(sql as string));
+      const params = insert?.[1] as unknown[];
+      expect(params).toHaveLength(6); // two visitors, three columns each
+      expect(params[0]).toMatch(/^[0-9a-f]{16,64}$/);
+      expect(params[0]).not.toBe(params[3]);
+      expect(params).not.toContain('1.2.3.4');
+    } finally {
+      collector.stop();
+      vi.useRealTimers();
+    }
   });
 });

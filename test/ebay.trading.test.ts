@@ -40,6 +40,34 @@ describe('getItemBidHistory', () => {
   });
 });
 
+// As eBay answers: no top-level HighestBid, one offer per bidder.
+const OFFERS_ONLY_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<GetAllBiddersResponse>
+  <BidArray>
+    <Offer>
+      <TimeBid>2026-05-07T12:05:00.000Z</TimeBid>
+      <MaxBid currencyID="USD">20.00</MaxBid>
+      <User><UserID>later</UserID></User>
+    </Offer>
+    <Offer>
+      <TimeBid>2026-05-07T12:00:00.000Z</TimeBid>
+      <MaxBid currencyID="USD">42.50</MaxBid>
+      <User><UserID>leader</UserID></User>
+    </Offer>
+  </BidArray>
+</GetAllBiddersResponse>`;
+
+describe('getItemBidHistory price', () => {
+  it("takes the current price from the highest offer's MaxBid", async () => {
+    respondWith(OFFERS_ONLY_XML);
+
+    const result = await getItemBidHistory('1', 'dev-id', 'user-token');
+
+    expect(result.currentPrice).toBe(42.5);
+    expect(result.bids.map((b) => b.bidder)).toEqual(['leader', 'later']);
+  });
+});
+
 const GET_ITEM_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents">
   <Ack>Success</Ack>

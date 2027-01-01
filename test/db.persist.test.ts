@@ -252,6 +252,15 @@ describe('persistSnapshot', () => {
     expect(sqls.some((s) => /INSERT INTO bids/.test(s))).toBe(true);
   });
 
+  it('skips a listing with no item id instead of failing the batch', async () => {
+    const { pool, result } = await persistWithOneBid([
+      { listing: { ...LISTING, itemId: undefined as unknown as string }, bids: null },
+    ]);
+
+    expect(result.listings).toBe(1);
+    expect(sqlOf(pool.query).filter((s) => /INSERT INTO listings/.test(s))).toHaveLength(1);
+  });
+
   it('does NOT mark bids as removed (reconciliation disabled)', async () => {
     // GetAllBidders only returns each bidder's highest bid, not every bid,
     // so reconciliation produced false-positive removals. Until we have
