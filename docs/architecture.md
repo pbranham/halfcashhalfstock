@@ -148,4 +148,4 @@ hits when the snapshot cache misses.
   covered by ESLint — load the pages in a browser to check a change.
 - **DB-first reads**: `bid-history.ts` and `DbBackedCache` always check
   Postgres before any upstream call — minimizes API quota and works across
-  multiple Render instances.
+  multiple instances.

@@ -2,12 +2,11 @@
 
 ## Deployments
 
-Production `https://halfcashhalfstock.onrender.com`, dev
-`https://halfcashhalfstock-dev.onrender.com` (URLs recorded by the owner; not
-verifiable from the repo — check the Render dashboard for which branch each
-service deploys). CI (`.github/workflows`) runs lint, typecheck, test, build
-on pushes to `main` and on PRs. Setup, env vars, and Docker/Render steps:
-`README.md`.
+Production is `https://hchs.boilerpaulie.com`, on Northflank, which builds the
+Dockerfile and deploys each push to `main` (GitHub's deployment records show
+each one). The earlier Render services are suspended. CI (`.github/workflows`)
+runs lint, typecheck, test, build on pushes to `main` and on PRs. Setup, env
+vars, and deploy steps: `README.md`.
 
 ## Operational health
 

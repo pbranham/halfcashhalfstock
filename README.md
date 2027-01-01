@@ -96,7 +96,7 @@ crumb token). Yahoo is still used for historical daily candles.
 
 When `DATABASE_URL` is set, the server enables:
 
-- **Cross-instance dedup** via `cache_entries` — multiple Render replicas
+- **Cross-instance dedup** via `cache_entries` — multiple replicas
   share the same upstream API responses
 - **Bid history persistence** in `listings` and `bids` — the dashboard's
   "most recent bid" is sourced from here
@@ -255,6 +255,8 @@ to install to a phone home screen.
 | `npm run format`    | Prettier write                               |
 
 ## Deploy
+
+Where production runs: [`docs/operations.md`](docs/operations.md#deployments).
 
 ### Docker
 
