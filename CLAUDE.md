@@ -40,8 +40,8 @@ half stock" equivalent at the live market price. Vanilla static frontend in
 
 ## Build and verify
 
-- Before committing: `npm run build && npm test && npm run lint` (CI also runs
-  `npm run typecheck`). All must be green.
+- Before committing: `bash scripts/ci-local.sh` (install, lint, typecheck, tests,
+  build; CI runs the same file). All must be green.
 - TypeScript strict, ESM (`"type":"module"`, `.js` import specifiers).
 - The repo is NOT prettier-clean: never run `prettier --write` on whole files
   (`printWidth: 100`); format only the lines you touch.
