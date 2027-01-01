@@ -370,6 +370,7 @@ describe('admin endpoints', () => {
     { action: 'delete_environment' },
     { action: 'delete_environment', environment: "x' OR 1=1" },
     { action: 'rename_environment', from: 'dev', to: '' },
+    { action: 'rename_environment', from: 'dev', to: ' dev ' },
     { action: 'delete_before', environment: 'not a date' },
     { action: 'force_mark_ended', itemId: '../1' },
     { action: 'import_viewbids_html', itemId: 'v1|111|0', html: '  ' },

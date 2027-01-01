@@ -933,6 +933,11 @@ export function createApp(deps: Deps): express.Express {
           res.status(400).json({ error: 'bad_request', detail: 'invalid from/to environment' });
           return;
         }
+        // Every row would count as a leftover below and be deleted.
+        if (from === to) {
+          res.status(400).json({ error: 'bad_request', detail: 'from and to are the same environment' });
+          return;
+        }
         const reqUpd = await deps.db.query(
           `UPDATE request_stats SET environment = $2 WHERE environment = $1
            AND NOT EXISTS (
@@ -1439,9 +1444,9 @@ async function main(): Promise<void> {
     const environment = config.APP_ENVIRONMENT ?? config.NODE_ENV;
     requestStats = new RequestStatsCollector(db, environment);
     requestStats.start();
-    requestStats.purgeOldStats().catch((err: unknown) => {
+    requestStats.rollupAndPurge().catch((err: unknown) => {
       const message = errorMessage(err);
-      log.warn('request stats purge failed', { error: message });
+      log.warn('request stats rollup failed', { error: message });
     });
   }
 

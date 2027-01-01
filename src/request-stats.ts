@@ -41,11 +41,15 @@ const FIVE_MIN_RETENTION_MS = 48 * HOUR_MS;
 const HOURLY_RETENTION_MS = 14 * DAY_MS;
 const DAILY_RETENTION_MS = 90 * DAY_MS;
 
-// Rows of each granularity older than these are rolled up / purged.
+// Rows of each granularity older than these are rolled up / purged. The first
+// two fall on a whole hour and a whole day (UTC): a rollup replaces the total it
+// made before, so it must see every row of its hour or day at once.
 function retentionCutoffs(): { fiveMinCutoff: Date; hourlyCutoff: Date; dailyCutoff: Date } {
+  const wholeBefore = (ageMs: number, unitMs: number): Date =>
+    new Date(Math.floor(msAgo(ageMs).getTime() / unitMs) * unitMs);
   return {
-    fiveMinCutoff: msAgo(FIVE_MIN_RETENTION_MS),
-    hourlyCutoff: msAgo(HOURLY_RETENTION_MS),
+    fiveMinCutoff: wholeBefore(FIVE_MIN_RETENTION_MS, HOUR_MS),
+    hourlyCutoff: wholeBefore(HOURLY_RETENTION_MS, DAY_MS),
     dailyCutoff: msAgo(DAILY_RETENTION_MS),
   };
 }
@@ -377,71 +381,45 @@ export class RequestStatsCollector {
     return metrics;
   }
 
+  // Merge the request rows of interval `from` older than `cutoff` into one row per `to`.
+  private async rollupRequestStats(from: '5min' | 'hour', to: 'hour' | 'day', cutoff: Date): Promise<void> {
+    await this.db!.query(
+      `
+      INSERT INTO request_stats (
+        hour, endpoint, status_code, environment, interval,
+        request_count, unique_ips,
+        max_concurrent, avg_concurrent, min_concurrent,
+        bot_count, mobile_count, desktop_count, other_count
+      )
+      SELECT
+        DATE_TRUNC('${to}', hour, 'UTC') AS h,
+        endpoint, status_code, environment, '${to}',
+        SUM(request_count), SUM(unique_ips),
+        MAX(max_concurrent), AVG(avg_concurrent), MIN(min_concurrent),
+        SUM(bot_count), SUM(mobile_count), SUM(desktop_count), SUM(other_count)
+      FROM request_stats
+      WHERE interval = '${from}' AND hour < $1
+      GROUP BY h, endpoint, status_code, environment
+      ON CONFLICT (hour, endpoint, status_code, environment, interval) DO UPDATE SET
+        request_count = EXCLUDED.request_count,
+        unique_ips = EXCLUDED.unique_ips,
+        max_concurrent = EXCLUDED.max_concurrent,
+        avg_concurrent = EXCLUDED.avg_concurrent,
+        min_concurrent = EXCLUDED.min_concurrent,
+        bot_count = EXCLUDED.bot_count,
+        mobile_count = EXCLUDED.mobile_count,
+        desktop_count = EXCLUDED.desktop_count,
+        other_count = EXCLUDED.other_count
+      `,
+      [cutoff],
+    );
+  }
+
   async rollupAndPurge(): Promise<void> {
     if (!this.db) return;
-    const { fiveMinCutoff, hourlyCutoff } = retentionCutoffs();
-
-    await this.db.query(
-      `
-      INSERT INTO request_stats (
-        hour, endpoint, status_code, environment, interval,
-        request_count, unique_ips,
-        max_concurrent, avg_concurrent, min_concurrent,
-        bot_count, mobile_count, desktop_count, other_count
-      )
-      SELECT
-        DATE_TRUNC('hour', hour) AS h,
-        endpoint, status_code, environment, 'hour',
-        SUM(request_count), SUM(unique_ips),
-        MAX(max_concurrent), AVG(avg_concurrent), MIN(min_concurrent),
-        SUM(bot_count), SUM(mobile_count), SUM(desktop_count), SUM(other_count)
-      FROM request_stats
-      WHERE interval = '5min' AND hour < $1
-      GROUP BY DATE_TRUNC('hour', hour), endpoint, status_code, environment
-      ON CONFLICT (hour, endpoint, status_code, environment, interval) DO UPDATE SET
-        request_count = EXCLUDED.request_count,
-        unique_ips = EXCLUDED.unique_ips,
-        max_concurrent = EXCLUDED.max_concurrent,
-        avg_concurrent = EXCLUDED.avg_concurrent,
-        min_concurrent = EXCLUDED.min_concurrent,
-        bot_count = EXCLUDED.bot_count,
-        mobile_count = EXCLUDED.mobile_count,
-        desktop_count = EXCLUDED.desktop_count,
-        other_count = EXCLUDED.other_count
-      `,
-      [fiveMinCutoff],
-    );
-
-    await this.db.query(
-      `
-      INSERT INTO request_stats (
-        hour, endpoint, status_code, environment, interval,
-        request_count, unique_ips,
-        max_concurrent, avg_concurrent, min_concurrent,
-        bot_count, mobile_count, desktop_count, other_count
-      )
-      SELECT
-        DATE_TRUNC('day', hour) AS day,
-        endpoint, status_code, environment, 'day',
-        SUM(request_count), SUM(unique_ips),
-        MAX(max_concurrent), AVG(avg_concurrent), MIN(min_concurrent),
-        SUM(bot_count), SUM(mobile_count), SUM(desktop_count), SUM(other_count)
-      FROM request_stats
-      WHERE interval = 'hour' AND hour < $1
-      GROUP BY DATE_TRUNC('day', hour), endpoint, status_code, environment
-      ON CONFLICT (hour, endpoint, status_code, environment, interval) DO UPDATE SET
-        request_count = EXCLUDED.request_count,
-        unique_ips = EXCLUDED.unique_ips,
-        max_concurrent = EXCLUDED.max_concurrent,
-        avg_concurrent = EXCLUDED.avg_concurrent,
-        min_concurrent = EXCLUDED.min_concurrent,
-        bot_count = EXCLUDED.bot_count,
-        mobile_count = EXCLUDED.mobile_count,
-        desktop_count = EXCLUDED.desktop_count,
-        other_count = EXCLUDED.other_count
-      `,
-      [hourlyCutoff],
-    );
+    const cutoffs = retentionCutoffs();
+    await this.rollupRequestStats('5min', 'hour', cutoffs.fiveMinCutoff);
+    await this.rollupRequestStats('hour', 'day', cutoffs.hourlyCutoff);
 
     await this.db.query(
       `
@@ -450,7 +428,7 @@ export class RequestStatsCollector {
         avg_duration_seconds, avg_requests, total_duration_seconds, total_requests
       )
       SELECT
-        DATE_TRUNC('day', hour) AS day,
+        DATE_TRUNC('day', hour, 'UTC') AS day,
         environment, 'day',
         SUM(session_count), SUM(bounce_count),
         CASE WHEN SUM(session_count) > 0
@@ -462,7 +440,7 @@ export class RequestStatsCollector {
         SUM(total_duration_seconds), SUM(total_requests)
       FROM session_stats
       WHERE interval = 'hour' AND hour < $1
-      GROUP BY DATE_TRUNC('day', hour), environment
+      GROUP BY day, environment
       ON CONFLICT (hour, environment, interval) DO UPDATE SET
         session_count = EXCLUDED.session_count,
         bounce_count = EXCLUDED.bounce_count,
@@ -471,37 +449,39 @@ export class RequestStatsCollector {
         total_duration_seconds = EXCLUDED.total_duration_seconds,
         total_requests = EXCLUDED.total_requests
       `,
-      [hourlyCutoff],
+      [cutoffs.hourlyCutoff],
     );
 
-    await this.purgeOldStats();
+    await this.purgeOldStats(this.db, cutoffs);
   }
 
-  async purgeOldStats(): Promise<void> {
-    if (!this.db) return;
-    const { fiveMinCutoff, hourlyCutoff, dailyCutoff } = retentionCutoffs();
+  // Takes the rollup's own cutoffs, so that no row is purged that was not rolled up.
+  private async purgeOldStats(
+    db: Pool,
+    { fiveMinCutoff, hourlyCutoff, dailyCutoff }: ReturnType<typeof retentionCutoffs>,
+  ): Promise<void> {
 
-    await this.db.query(
+    await db.query(
       `DELETE FROM request_stats WHERE interval = '5min' AND hour < $1`,
       [fiveMinCutoff],
     );
-    await this.db.query(
+    await db.query(
       `DELETE FROM request_stats WHERE interval = 'hour' AND hour < $1`,
       [hourlyCutoff],
     );
-    await this.db.query(
+    await db.query(
       `DELETE FROM request_stats WHERE interval = 'day' AND hour < $1`,
       [dailyCutoff],
     );
-    await this.db.query(
+    await db.query(
       `DELETE FROM session_stats WHERE interval = 'hour' AND hour < $1`,
       [hourlyCutoff],
     );
-    await this.db.query(
+    await db.query(
       `DELETE FROM session_stats WHERE interval = 'day' AND hour < $1`,
       [dailyCutoff],
     );
-    await this.db.query(
+    await db.query(
       `DELETE FROM seen_ips WHERE hour < $1`,
       [hourlyCutoff],
     );

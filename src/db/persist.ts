@@ -25,7 +25,7 @@ async function insertRows(
     `INSERT INTO ${table} (${columns.join(', ')})
      VALUES ${placeholders}
      ${tail}`,
-    rows.flat(),
+    rows.flat().map((value) => (typeof value === 'string' ? dbText(value) : value)),
   );
   return res.rowCount ?? 0;
 }

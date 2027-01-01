@@ -9,6 +9,7 @@ import {
   readBidsForItem,
   readDailyOhlc,
   reconcileItemBids,
+  upsertFeedback,
   upsertItemDetails,
   upsertListing,
 } from '../src/db/persist.js';
@@ -55,6 +56,17 @@ describe('null bytes in eBay text', () => {
       '["https://i.ebayimg.com/y.jpg"]',
       '<p>literal \\u0000 stays</p>',
     ]);
+  });
+
+  it('are dropped from feedback, so one comment cannot fail the whole batch', async () => {
+    const pool = makePool();
+    const row = { itemId: LISTING.itemId, commentingUser: 'a', commentType: 'Positive', commentTime: '2026-05-15T00:00:00Z' };
+    await upsertFeedback(pool as unknown as Pool, [
+      { ...row, commentText: `Great${NUL} seller` },
+      { ...row, commentText: null },
+    ]);
+    const params = pool.query.mock.calls[0]?.[1] as unknown[];
+    expect([params[3], params[8]]).toEqual(['Great seller', null]);
   });
 });
 
