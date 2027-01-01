@@ -9,6 +9,7 @@ import {
   readBidsForItem,
   readDailyOhlc,
   reconcileItemBids,
+  upsertItemDetails,
   upsertListing,
 } from '../src/db/persist.js';
 import type { Listing } from '../src/ebay/seller.js';
@@ -35,6 +36,27 @@ const LISTING: Listing = {
   buyingOptions: ['AUCTION'],
   isAuction: true,
 };
+
+describe('null bytes in eBay text', () => {
+  const NUL = String.fromCharCode(0);
+
+  it('are dropped from the title, description and gallery (Postgres rejects them)', async () => {
+    const pool = makePool();
+    await upsertListing(pool as unknown as Pool, { ...LISTING, title: `Cohen${NUL} Plush` });
+    await upsertItemDetails(pool as unknown as Pool, {
+      itemId: LISTING.itemId,
+      additionalImages: [`https://i.ebayimg.com/${NUL}y.jpg`],
+      descriptionHtml: `<p>literal \\u0000 stays${NUL}</p>`,
+    });
+    const [listing, details] = pool.query.mock.calls.map(([, params]) => params as unknown[]);
+    expect(listing?.[2]).toBe('Cohen Plush');
+    expect(details).toEqual([
+      LISTING.itemId,
+      '["https://i.ebayimg.com/y.jpg"]',
+      '<p>literal \\u0000 stays</p>',
+    ]);
+  });
+});
 
 describe('upsertListing', () => {
   it('issues a single INSERT ... ON CONFLICT statement with all listing fields', async () => {

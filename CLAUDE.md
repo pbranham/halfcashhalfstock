@@ -64,7 +64,7 @@ half stock" equivalent at the live market price. Vanilla static frontend in
 - Item ID validation regex: `/^[A-Za-z0-9|.-]{1,64}$/` — reuse for any new itemId input.
 - Every `splitHalfCashHalfStock` call goes through `isSplittablePrice`; bad prices
   render "—", never a 503.
-- Strip `\u0000` before JSONB writes (`storeDb`): Postgres JSONB rejects it.
+- eBay text goes to Postgres through `dbText` / `dbJson` (`src/db/text.ts`): it rejects `\u0000`.
 - Bid history: parser changes anchor on stable tokens, not CSS classes. On a
   parse failure use the admin UI's diagnostics string — never ask the user to
   paste full HTML into chat. Full detail: `docs/ebay-data.md`.

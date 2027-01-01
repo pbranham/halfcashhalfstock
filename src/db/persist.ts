@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { Listing } from '../ebay/seller.js';
 import { highestBidAmount, normalizeTradingItemId, type BidRecord } from '../ebay/trading.js';
 import { daysAgo, isoOrNull, msAgo } from '../time.js';
+import { dbJson, dbText } from './text.js';
 
 // A pool or a checked-out client inside a transaction — both can run queries.
 type Queryable = Pick<Pool | PoolClient, 'query'>;
@@ -71,7 +72,7 @@ export async function upsertListing(pool: Pool, listing: Listing): Promise<void>
     [
       listing.itemId,
       listing.sellerId,
-      listing.title,
+      dbText(listing.title),
       listing.imageUrl,
       listing.itemWebUrl,
       listing.isAuction,
@@ -618,7 +619,7 @@ export async function upsertItemDetails(pool: Pool, details: ItemDetails): Promi
          description_html = $3,
          details_fetched_at = NOW()
      WHERE item_id = $1`,
-    [details.itemId, JSON.stringify(details.additionalImages), details.descriptionHtml],
+    [details.itemId, dbJson(details.additionalImages), dbText(details.descriptionHtml)],
   );
 }
 
