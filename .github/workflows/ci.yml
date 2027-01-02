@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ci]  # ATC CI pool on cove-prod, never GitHub-hosted
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
